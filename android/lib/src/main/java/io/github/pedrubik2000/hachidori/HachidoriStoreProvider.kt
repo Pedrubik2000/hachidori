@@ -27,7 +27,7 @@ open class HachidoriStoreProvider : ContentProvider() {
     private fun answer(text: String): Bundle {
         if (text.length <= INLINE_LIMIT) return Bundle().apply { putString("r", text) }
         val name = "r${synchronized(this) { ++nextResult }}"
-        File(results, name).writeBytes(text.toByteArray(Charsets.ISO_8859_1))
+        File(results, name).writeBytes(text.toByteArray(Charsets.UTF_8))
         return Bundle().apply { putString("file", name) }
     }
 

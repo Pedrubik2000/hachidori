@@ -54,7 +54,7 @@ class RemoteBackend(private val context: Context, private val authority: String)
         val name = b.getString("file") ?: throw IOException("store provider gave an empty answer")
         val uri = base.buildUpon().appendPath("result").appendQueryParameter("name", name).build()
         val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: throw IOException("result file missing")
-        return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes(), Charsets.ISO_8859_1) }
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes(), Charsets.UTF_8) }
     }
 
     override fun call(fn: String, args: String): String = try {
