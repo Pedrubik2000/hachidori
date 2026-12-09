@@ -49,6 +49,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     private val http by lazy { OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build() }
     private val local by lazy { http.newBuilder().readTimeout(2, java.util.concurrent.TimeUnit.MINUTES).build() }
     private var nextPost = 0
+    private val posts = HashMap<Int, Pair<Int, () -> Unit>>()
     @Volatile var appAnki: ((JSONObject) -> JSONObject)? = null
     private val ankiWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
 
@@ -390,7 +391,9 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             if (!trusted || own(from) == null || target == null || target.scheme != "http" || target.host !in setOf("127.0.0.1", "localhost")) return@locked -1
             val h = ++nextPost
             appAnki?.takeIf { target.port == 8765 }?.let { hook ->
+                posts[h] = from to {}
                 ankiWorker.execute {
+                    if (locked { posts.remove(h) } == null) return@execute
                     val reply = runCatching { hook(JSONObject(body)) }.getOrElse { JSONObject().put("result", JSONObject.NULL).put("error", it.message ?: it.toString()) }
                     locked { deliver(from, JSONObject().put("t", "http").put("h", h).put("s", 200).put("d", reply.toString())) }
                 }
@@ -410,14 +413,20 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
                 return@locked h
             }
             val request = okhttp3.Request.Builder().url(target).post(body.toRequestBody("application/json".toMediaType())).build()
-            local.newCall(request).enqueue(object : okhttp3.Callback {
-                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) = locked { deliver(from, JSONObject().put("t", "http").put("h", h).put("s", 0)) }
+            val call = local.newCall(request)
+            posts[h] = from to { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) = locked { posts.remove(h); deliver(from, JSONObject().put("t", "http").put("h", h).put("s", 0)) }
                 override fun onResponse(call: okhttp3.Call, response: Response) {
                     val text = response.use { r -> runCatching { r.body.string() }.getOrNull()?.let { r.code to it } }
-                    locked { deliver(from, JSONObject().put("t", "http").put("h", h).put("s", text?.first ?: 0).put("d", text?.second ?: "")) }
+                    locked { posts.remove(h); deliver(from, JSONObject().put("t", "http").put("h", h).put("s", text?.first ?: 0).put("d", text?.second ?: "")) }
                 }
             })
             h
+        }
+
+        @JavascriptInterface fun httpAbort(from: Int, h: Int) = locked {
+            if (trusted && own(from) != null && posts[h]?.first == from) posts.remove(h)?.second?.invoke()
         }
 
         @JavascriptInterface fun wsSend(from: Int, w: Int, text: String) = locked {

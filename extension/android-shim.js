@@ -121,7 +121,11 @@
       const h = N.httpPost(id, String(url), init.body);
       if (h < 0) { reject(new TypeError("Failed to fetch")); return; }
       posts.set(h, { resolve, reject });
-      init.signal?.addEventListener("abort", () => { if (posts.delete(h)) reject(init.signal.reason ?? new DOMException("Aborted", "AbortError")); }, { once: true });
+      init.signal?.addEventListener("abort", () => {
+        if (!posts.delete(h)) return;
+        N.httpAbort?.(id, h);
+        reject(init.signal.reason ?? new DOMException("Aborted", "AbortError"));
+      }, { once: true });
     });
   };
 

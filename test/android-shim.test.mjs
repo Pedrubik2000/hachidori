@@ -14,6 +14,7 @@ function hub() {
   let nextId = 0;
   let nextSocket = 0;
   const sent = [];
+  const aborts = [];
   let nextKey = 0;
   const put = (to, message) => {
     const key = ++nextKey;
@@ -64,10 +65,12 @@ function hub() {
     wsSend: (from, w, text) => { sent.push(text); },
     wsClose: (from, w, code) => put(from, { t: "ws", w, e: "close", d: "", code }),
     unregister: () => {},
+    httpPost: () => 7,
+    httpAbort: (from, h) => aborts.push(h),
   });
   function context(url) {
     const b = bridge();
-    const sandbox = { HachidoriNative: b, location: { href: url }, console, JSON, structuredClone, queueMicrotask, setTimeout, EventTarget, Event, DOMException, addEventListener() {}, length: 0 };
+    const sandbox = { HachidoriNative: b, AbortController, TypeError, location: { href: url }, console, JSON, structuredClone, queueMicrotask, setTimeout, EventTarget, Event, DOMException, addEventListener() {}, length: 0 };
     sandbox.window = sandbox;
     sandbox.top = sandbox;
     vm.createContext(sandbox);
@@ -75,7 +78,7 @@ function hub() {
     contexts.get(nextId).sandbox = sandbox;
     return sandbox.chrome;
   }
-  return { context, sent, sandboxes: contexts, push: put };
+  return { context, sent, aborts, sandboxes: contexts, push: put };
 }
 
 test("storage is shared and onChanged fires in every context", async () => {
@@ -204,4 +207,15 @@ test("a closing WebSocket ignores late frames and drops sends; wasClean follows 
 test("a refused storage write carries the native reason", async () => {
   const chrome = hub().context(`${BASE}background.html`);
   await assert.rejects(chrome.storage.local.set({ refuse: 1 }), /dictionary list changed, retry/);
+});
+
+test("an aborted loopback POST is cancelled on the native side", async () => {
+  const h = hub();
+  h.context(`${BASE}background.html`);
+  const background = [...h.sandboxes.values()][0].sandbox;
+  const controller = new AbortController();
+  const reply = background.fetch("http://127.0.0.1:8765", { method: "POST", body: "{}", signal: controller.signal });
+  controller.abort();
+  await assert.rejects(reply);
+  assert.deepEqual(h.aborts, [7]);
 });
