@@ -72,8 +72,9 @@ export default async function createHoshidicts() {
     UTF8ToString: (text) => text,
     ccall(name, returnType, argumentTypes, args) {
       const out = bridge.call(name, JSON.stringify(args.map(String)));
+      if (out.startsWith("!native-error:")) throw new Error(out.slice(14));
       if (name === "hdw_media_data") {
-        const bytes = fromBinary(bridge.media());
+        const bytes = fromBinary(out);
         engine.HEAPU8 = new Uint8Array(bytes.length + 1);
         engine.HEAPU8.set(bytes, 1);
         return 1;
