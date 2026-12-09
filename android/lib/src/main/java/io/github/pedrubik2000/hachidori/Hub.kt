@@ -23,6 +23,7 @@ internal const val POPUP_TAB = 3
 internal const val HD_HOST = "hachidori.appassets.androidplatform.net"
 internal const val HD_BASE = "https://$HD_HOST/"
 private const val LINK_ORIGIN = "hoshi://hoshidicts"
+private const val KUMA3 = "io.github.pedrubik2000.kuma3"
 private const val NO_RECEIVER = "Could not establish connection. Receiving end does not exist."
 
 internal class Hub(context: Context, extensionDir: File, private val backend: DictionaryBackend, private val open: (String) -> Unit) {
@@ -33,6 +34,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     private class Sock(val ctx: Int, val ws: WebSocket)
 
     private val main = Handler(Looper.getMainLooper())
+    private val appContext = context.applicationContext
     private val ctxs = HashMap<Int, Ctx>()
     private val requests = HashMap<String, Request>()
     private val ports = HashMap<String, Port>()
@@ -128,7 +130,10 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
 
     private fun clearList(): Boolean = backend.clearVisible().also { if (!it) refuse("dictionary list could not be saved") }
 
+    private fun linked(sharing: JSONObject? = locked { store.optJSONObject("sharing") }): Boolean = sharing?.optJSONObject("client")?.optString("address").orEmpty().isNotEmpty()
+
     private fun dictionaryState() {
+        if (linked()) return
         val old = locked { store.optJSONObject(DICTIONARY_STATE) }
         val next = backend.state(old)
         if (next?.toString() == old?.toString()) return
@@ -299,7 +304,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
         @JavascriptInterface fun sSet(from: Int, json: String): Boolean {
             if (!trusted || locked { own(from) } == null) return false
             val items = JSONObject(json)
-            items.optJSONObject(DICTIONARY_STATE)?.let { incoming ->
+            items.optJSONObject(DICTIONARY_STATE)?.takeUnless { linked() || linked(items.optJSONObject("sharing")) }?.let { incoming ->
                 val applied = synchronized(dictLock) {
                     dictionaryState()
                     val current = locked { store.optJSONObject(DICTIONARY_STATE)?.optLong("revision", -1) ?: -1 }
@@ -334,7 +339,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
         @JavascriptInterface fun sRemove(from: Int, keys: String): Boolean {
             if (!trusted || locked { own(from) } == null) return false
             val list = JSONArray(keys)
-            if ((0 until list.length()).any { list.getString(it) == DICTIONARY_STATE } && !synchronized(dictLock) { clearList() }) return false
+            if ((0 until list.length()).any { list.getString(it) == DICTIONARY_STATE } && !linked() && !synchronized(dictLock) { clearList() }) return false
             return locked {
                 val changes = JSONObject()
                 for (i in 0 until list.length()) store.remove(list.getString(i))?.let { changes.put(list.getString(i), JSONObject().put("oldValue", it)) }
@@ -345,7 +350,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
 
         @JavascriptInterface fun sClear(from: Int): Boolean {
             if (!trusted || locked { own(from) } == null) return false
-            if (!synchronized(dictLock) { clearList() }) return false
+            if (!linked() && !synchronized(dictLock) { clearList() }) return false
             return locked {
                 val changes = JSONObject()
                 for (k in store.keys().asSequence().toList()) changes.put(k, JSONObject().put("oldValue", store.remove(k)))
@@ -389,6 +394,19 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
                     val reply = runCatching { hook(JSONObject(body)) }.getOrElse { JSONObject().put("result", JSONObject.NULL).put("error", it.message ?: it.toString()) }
                     locked { deliver(from, JSONObject().put("t", "http").put("h", h).put("s", 200).put("d", reply.toString())) }
                 }
+                return@locked h
+            }
+            val browse = runCatching { JSONObject(body) }.getOrNull()?.takeIf { target.port == 8765 && it.optString("action") == "guiBrowse" }
+            if (browse != null) {
+                val query = browse.optJSONObject("params")?.optString("query").orEmpty()
+                main.post {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("anki://x-callback-url/browser?search=" + android.net.Uri.encode(query)))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    runCatching { appContext.startActivity(android.content.Intent(intent).setPackage(KUMA3)) }
+                        .recoverCatching { appContext.startActivity(intent) }
+                        .onFailure { log("guiBrowse: ${it.message}") }
+                }
+                deliver(from, JSONObject().put("t", "http").put("h", h).put("s", 200).put("d", JSONObject().put("result", JSONArray()).put("error", JSONObject.NULL).toString()))
                 return@locked h
             }
             val request = okhttp3.Request.Builder().url(target).post(body.toRequestBody("application/json".toMediaType())).build()
