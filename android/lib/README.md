@@ -54,7 +54,7 @@ before any of this. `presetAnki` writes the Default template (deck, note type, f
 mine works without opening Settings. It replaces every template and keeps the AnkiConnect address and key: call it
 when the user picks a target, not at every start. It returns false when no backend is set, no extension is
 installed, or the options use profiles (the experimental Profiles or Multiple languages switch). The hook answers
-only POSTs to port 8765. A `guiBrowse` (the popup's View button) is not sent to the AnkiConnect app, whose
+only POSTs to port 8765, `guiBrowse` (the popup's View button) included: the app opens its own card. Without the hook, a `guiBrowse` is not sent to the AnkiConnect app, whose
 background service Android stops from opening screens: the library opens `anki://x-callback-url/browser` itself, in
 kuma3 when it is installed, else in whichever app handles the link. While Hachidori is linked to a computer, the
 device's own `dictionaries.json` is never written: the computer's list is kept only in storage.
