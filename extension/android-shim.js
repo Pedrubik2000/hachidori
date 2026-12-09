@@ -1,0 +1,206 @@
+(() => {
+  const N = globalThis.HachidoriNative;
+  if (!N || globalThis.__hdShim) return;
+  globalThis.__hdShim = true;
+  const EXT_ID = "hachidori-android";
+  const base = N.base();
+  const manifest = JSON.parse(N.manifest());
+  const href = location.href;
+  const page = href.startsWith(base);
+  let tabUrl = href;
+  try { tabUrl = top.location.href; } catch {}
+  const id = N.register(JSON.stringify({ page, url: href, frameId: window === top ? 0 : 1, tabUrl }));
+  const tabId = N.tabId();
+  const tab = () => ({ id: tabId, windowId: 1, active: true, url: tabUrl });
+  let lastError;
+  let seq = 0;
+  const calls = new Map();
+  const ports = new Map();
+
+  const event = () => {
+    const ls = new Set();
+    return { ls, addListener: f => ls.add(f), removeListener: f => ls.delete(f), hasListener: f => ls.has(f), hasListeners: () => ls.size > 0 };
+  };
+  const fire = (ev, ...args) => ev.ls.forEach(l => { try { l(...args); } catch (e) { console.error(e); } });
+  const call = (args, fn) => {
+    const cb = typeof args.at(-1) === "function" ? args.pop() : null;
+    const p = fn(...args);
+    if (!cb) return p;
+    p.then(v => cb(v), e => {
+      lastError = { message: e?.message ?? String(e) };
+      try { cb(); } finally { lastError = undefined; }
+    });
+  };
+  const request = start => new Promise((resolve, reject) => {
+    const r = `${id}:${++seq}`;
+    calls.set(r, { resolve, reject });
+    start(r);
+  });
+  const json = v => JSON.stringify(v ?? null);
+
+  const onMessage = event();
+  const dispatch = (message, sender, done) => {
+    let pending = 0;
+    let settled = false;
+    const settle = (has, v) => {
+      if (settled) return;
+      if (has) { settled = true; done(true, v); } else if (pending === 0) { settled = true; done(false); }
+    };
+    for (const l of onMessage.ls) {
+      let counted = false;
+      let responded = false;
+      const respond = v => {
+        if (responded) return;
+        responded = true;
+        if (counted) pending--;
+        settle(true, v);
+      };
+      let r;
+      try { r = l(message, sender, respond); } catch (e) { console.error(e); continue; }
+      if (r && typeof r.then === "function") {
+        counted = true;
+        pending++;
+        r.then(v => { pending--; settle(true, v); }, e => { pending--; console.error(e); settle(false); });
+      } else if (r === true && !responded) {
+        counted = true;
+        pending++;
+      }
+    }
+    settle(false);
+  };
+
+  const onConnect = event();
+  const makePort = (p, name, sender) => {
+    const port = {
+      name, sender, onMessage: event(), onDisconnect: event(),
+      postMessage: m => N.portSend(p, id, json(m)),
+      disconnect: () => { ports.delete(p); N.portClose(p, id); },
+    };
+    ports.set(p, port);
+    return port;
+  };
+
+  const handlers = {
+    msg: m => dispatch(m.m, { id: EXT_ID, ...m.s }, (has, v) => N.reply(m.r, id, has, has ? json(v) : "null")),
+    rep: m => {
+      const c = calls.get(m.r);
+      calls.delete(m.r);
+      if (m.err) c?.reject(new Error(m.err)); else c?.resolve(m.has ? m.v : undefined);
+    },
+    sc: m => fire(onChanged, m.c, "local"),
+    pc: m => {
+      if (onConnect.ls.size === 0) { N.portClose(m.p, id); return; }
+      const port = makePort(m.p, m.name, { id: EXT_ID, ...m.s });
+      fire(onConnect, port);
+    },
+    pm: m => { const port = ports.get(m.p); if (port) fire(port.onMessage, m.m, port); },
+    pd: m => {
+      const port = ports.get(m.p);
+      ports.delete(m.p);
+      if (port) fire(port.onDisconnect, port);
+    },
+  };
+  globalThis.__hdIn = (to, key) => {
+    if (to === id) {
+      const m = JSON.parse(N.take(key));
+      handlers[m.t]?.(m);
+    }
+    for (let i = 0; i < window.length; i++) try { window[i].__hdIn?.(to, key); } catch {}
+  };
+  addEventListener("pagehide", () => N.unregister(id));
+
+  const onChanged = event();
+  const keyList = k => k == null ? null : typeof k === "string" ? [k] : Array.isArray(k) ? k : Object.keys(k);
+  const local = {
+    get: (...a) => call(a, async keys => {
+      const stored = JSON.parse(N.sGet(json(keyList(keys))));
+      return keys && typeof keys === "object" && !Array.isArray(keys) ? { ...keys, ...stored } : stored;
+    }),
+    set: (...a) => call(a, async items => { N.sSet(id, json(items)); }),
+    remove: (...a) => call(a, async keys => { N.sRemove(id, json(keyList(keys))); }),
+    clear: (...a) => call(a, async () => { N.sClear(id); }),
+    getBytesInUse: (...a) => call(a, async keys => N.sGet(json(keyList(keys))).length),
+  };
+  const mem = new Map();
+  const session = {
+    get: (...a) => call(a, async keys => {
+      const names = keyList(keys) ?? [...mem.keys()];
+      const out = keys && typeof keys === "object" && !Array.isArray(keys) ? { ...keys } : {};
+      for (const k of names) if (mem.has(k)) out[k] = structuredClone(mem.get(k));
+      return out;
+    }),
+    set: (...a) => call(a, async items => { for (const [k, v] of Object.entries(items)) mem.set(k, structuredClone(v)); }),
+    remove: (...a) => call(a, async keys => { for (const k of keyList(keys)) mem.delete(k); }),
+    clear: (...a) => call(a, async () => mem.clear()),
+    getBytesInUse: (...a) => call(a, async () => 0),
+    setAccessLevel: (...a) => call(a, async () => {}),
+  };
+
+  const getURL = path => base + String(path).replace(/^\//, "");
+  const openUrl = (...a) => call(a, async o => { N.openUrl(o.url ?? ""); return { id: 0, url: o.url }; });
+  const ok = value => (...a) => call(a, async () => value);
+  const startup = event();
+  const runtime = {
+    id: EXT_ID,
+    getURL,
+    getManifest: () => manifest,
+    getPlatformInfo: ok({ os: "android", arch: "arm64" }),
+    reload: () => {},
+    openOptionsPage: (...a) => call(a, async () => { N.openUrl(getURL(manifest.options_page)); }),
+    sendMessage: (...a) => call(a, (...args) => {
+      if (args.length > 1 && typeof args[0] === "string") args.shift();
+      return request(r => N.send(id, r, json(args[0])));
+    }),
+    onMessage,
+    connect: (...a) => {
+      const info = a.find(x => x && typeof x === "object");
+      const p = `${id}:p${++seq}`;
+      const port = makePort(p, info?.name ?? "", undefined);
+      N.connect(id, p, port.name);
+      return port;
+    },
+    onConnect,
+    onInstalled: event(),
+    onStartup: startup,
+  };
+  Object.defineProperty(runtime, "lastError", { get: () => lastError, enumerable: true });
+
+  const api = {
+    runtime,
+    storage: { local, session, onChanged },
+    tabs: {
+      create: openUrl,
+      update: (...a) => call(a, async (t, o) => { if (o?.url) N.openUrl(o.url); return tab(); }),
+      remove: ok(),
+      sendMessage: (...a) => call(a, (tab, message) => request(r => N.tabSend(id, r, tab, json(message)))),
+      query: ok([tab()]),
+      get: ok(tab()),
+      getCurrent: (...a) => call(a, async () => tabId >= 0 ? tab() : undefined),
+      getZoom: ok(1),
+    },
+    windows: { getCurrent: ok({ id: 1, focused: true, type: "normal" }), get: ok({ id: 1, focused: true, type: "normal" }), create: openUrl, update: ok({}) },
+    permissions: {
+      contains: ok(true),
+      request: ok(true),
+      remove: ok(true),
+      getAll: ok({ permissions: manifest.permissions, origins: manifest.host_permissions }),
+      onAdded: event(),
+      onRemoved: event(),
+    },
+    commands: { getAll: ok([]), openShortcutSettings: ok(), onCommand: event() },
+    downloads: {
+      download: (...a) => call(a, async o => N.download(json(o))),
+      search: ok([]),
+      onChanged: event(),
+    },
+    extension: { isAllowedIncognitoAccess: ok(false), isAllowedFileSchemeAccess: ok(true) },
+    management: { getSelf: ok({ id: EXT_ID, installType: "normal" }) },
+    action: { setBadgeText: ok(), setBadgeBackgroundColor: ok() },
+  };
+  globalThis.chrome = api;
+  globalThis.browser = api;
+
+  if (href === getURL("background.html")) {
+    addEventListener("load", () => setTimeout(() => fire(startup), 0));
+  }
+})();
