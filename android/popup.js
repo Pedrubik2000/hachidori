@@ -82,7 +82,7 @@
     waiting = setTimeout(() => {
       if (g !== gen || shown) return;
       timedOut = true;
-      HachidoriNative.popupHidden();
+      HachidoriNative.popupGone();
     }, 1500);
   };
 })();
