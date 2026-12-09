@@ -65,7 +65,7 @@ function hub() {
   });
   function context(url) {
     const b = bridge();
-    const sandbox = { HachidoriNative: b, location: { href: url }, console, JSON, structuredClone, queueMicrotask, setTimeout, EventTarget, Event, addEventListener() {}, length: 0 };
+    const sandbox = { HachidoriNative: b, location: { href: url }, console, JSON, structuredClone, queueMicrotask, setTimeout, EventTarget, Event, DOMException, addEventListener() {}, length: 0 };
     sandbox.window = sandbox;
     sandbox.top = sandbox;
     vm.createContext(sandbox);
@@ -73,7 +73,7 @@ function hub() {
     contexts.get(nextId).sandbox = sandbox;
     return sandbox.chrome;
   }
-  return { context, sent, sandboxes: contexts };
+  return { context, sent, sandboxes: contexts, push: put };
 }
 
 test("storage is shared and onChanged fires in every context", async () => {
@@ -166,4 +166,35 @@ test("the background context gets a native WebSocket, other contexts keep theirs
   assert.deepEqual(h.sent, ["ping"]);
   assert.equal(socket.readyState, 3);
   assert.ok(background && settings);
+});
+
+test("a closing WebSocket ignores late frames and drops sends; wasClean follows the close", async () => {
+  const h = hub();
+  h.context(`${BASE}background.html`);
+  const [{ sandbox }] = [...h.sandboxes.values()];
+  const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+  const socket = new sandbox.WebSocket("ws://127.0.0.1:8771/link");
+  assert.throws(() => socket.send("early"), /still connecting/);
+  await tick();
+  assert.throws(() => socket.send(new ArrayBuffer(1)), /Only text frames/);
+  const events = [];
+  socket.onmessage = () => events.push("message");
+  socket.onclose = event => events.push(`close ${event.wasClean}`);
+  socket.close();
+  h.push(1, { t: "ws", w: 1, e: "message", d: "late" });
+  socket.send("dropped");
+  await tick();
+  assert.deepEqual(events, ["close true"]);
+  assert.deepEqual(h.sent, []);
+
+  const clean = new sandbox.WebSocket("ws://127.0.0.1:8771/link");
+  const aborted = new sandbox.WebSocket("ws://127.0.0.1:8771/link");
+  const closes = [];
+  clean.onclose = event => closes.push(["clean", event.code, event.wasClean]);
+  aborted.onclose = event => closes.push(["aborted", event.code, event.wasClean]);
+  await tick();
+  h.push(1, { t: "ws", w: 2, e: "close", d: "", code: 1001 });
+  h.push(1, { t: "ws", w: 3, e: "close", d: "", code: 1006 });
+  await tick();
+  assert.deepEqual(closes, [["clean", 1001, true], ["aborted", 1006, false]]);
 });

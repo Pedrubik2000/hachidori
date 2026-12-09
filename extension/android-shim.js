@@ -93,8 +93,9 @@
       sockets.set(w, this);
     }
     send(data) {
-      if (this.readyState !== 1) throw new Error("WebSocket is not open.");
-      N.wsSend(id, this.w, String(data));
+      if (this.readyState === 0) throw new DOMException("WebSocket is still connecting.", "InvalidStateError");
+      if (typeof data !== "string") throw new TypeError("Only text frames are supported.");
+      if (this.readyState === 1) N.wsSend(id, this.w, data);
     }
     close(code = 1000, reason = "") {
       if (this.readyState >= 2) return;
@@ -113,9 +114,10 @@
     ws: m => {
       const ws = sockets.get(m.w);
       if (!ws) return;
+      if (ws.readyState >= 2 && (m.e === "open" || m.e === "message")) return;
       if (m.e === "open") ws.readyState = 1;
       if (m.e === "close") { ws.readyState = 3; sockets.delete(m.w); }
-      emit(ws, m.e, m.e === "message" ? { data: m.d } : m.e === "close" ? { code: m.code, reason: m.d, wasClean: m.code === 1000 } : {});
+      emit(ws, m.e, m.e === "message" ? { data: m.d } : m.e === "close" ? { code: m.code, reason: m.d, wasClean: m.code !== 1006 } : {});
     },
     msg: m => {
       if (onMessage.ls.size === 0) { N.reply(m.r, id, false, "none"); return; }

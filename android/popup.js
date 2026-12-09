@@ -1,15 +1,12 @@
 (() => {
   const src = document.getElementById("src");
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  let gen = 0;
   let shown = false;
+  let timedOut = false;
   let waiting = null;
-
-  const hidden = () => {
-    shown = false;
-    clearTimeout(waiting);
-    HachidoriNative.popupHidden();
-  };
-  addEventListener("hachidori-popup-shown", () => { shown = true; clearTimeout(waiting); });
-  addEventListener("hachidori-popup-hidden", hidden);
+  let hiding = null;
 
   const tap = (target, x, y) => {
     const point = { bubbles: true, pointerType: "touch", isPrimary: true, pointerId: 1, clientX: x, clientY: y };
@@ -17,17 +14,58 @@
     target.dispatchEvent(new PointerEvent("pointerup", point));
   };
 
+  addEventListener("hachidori-popup-shown", () => {
+    shown = true;
+    clearTimeout(waiting);
+    clearTimeout(hiding);
+    if (timedOut) {
+      timedOut = false;
+      HachidoriNative.popupShown();
+    }
+  });
+  addEventListener("hachidori-popup-hidden", () => {
+    shown = false;
+    const g = gen;
+    clearTimeout(hiding);
+    hiding = setTimeout(() => { if (g === gen) HachidoriNative.popupHidden(); }, 150);
+  });
+
+  for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "contextmenu"]) {
+    addEventListener(type, event => {
+      if (!event.isTrusted || event.target.tagName === "HACHIDORI-HOST") return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (type === "pointerup") HachidoriNative.popupTap(event.clientX * devicePixelRatio, event.clientY * devicePixelRatio);
+    }, true);
+  }
+
   window.hdHidePopup = () => {
+    gen++;
+    clearTimeout(waiting);
     src.textContent = "";
     tap(document.body, 1, 1);
   };
 
   window.hdShowPopup = async ({ sentence, offset, rect, dark }) => {
+    const g = ++gen;
+    clearTimeout(waiting);
+    clearTimeout(hiding);
+    timedOut = false;
+    if (!sentence || offset < 0 || offset >= sentence.length) {
+      HachidoriNative.popupHidden();
+      return;
+    }
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
-    while (!window.HDReaderReady) await new Promise(resolve => setTimeout(resolve, 50));
+    while (!window.HDReaderReady) {
+      await sleep(50);
+      if (g !== gen) return;
+    }
     await window.HDReaderReady;
-    do await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    while (innerWidth === 0);
+    if (g !== gen) return;
+    do {
+      await frames();
+      if (g !== gen) return;
+    } while (innerWidth === 0);
     const dpr = devicePixelRatio;
     src.textContent = sentence;
     src.style.fontSize = `${rect.height / dpr / 1.2}px`;
@@ -35,13 +73,16 @@
     src.style.top = "0px";
     const range = document.createRange();
     range.setStart(src.firstChild, offset);
-    range.setEnd(src.firstChild, offset + 1);
+    range.setEnd(src.firstChild, offset + (sentence.codePointAt(offset) > 0xFFFF ? 2 : 1));
     const box = range.getBoundingClientRect();
     src.style.left = `${rect.left / dpr - box.left}px`;
     src.style.top = `${rect.top / dpr - box.top}px`;
     const placed = range.getBoundingClientRect();
     tap(src, placed.left + placed.width / 2, placed.top + placed.height / 2);
-    clearTimeout(waiting);
-    waiting = setTimeout(() => { if (!shown) hidden(); }, 15000);
+    waiting = setTimeout(() => {
+      if (g !== gen || shown) return;
+      timedOut = true;
+      HachidoriNative.popupHidden();
+    }, 1500);
   };
 })();
