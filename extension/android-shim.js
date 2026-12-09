@@ -155,14 +155,15 @@
 
   const onChanged = event();
   const keyList = k => k == null ? null : typeof k === "string" ? [k] : Array.isArray(k) ? k : Object.keys(k);
+  const refused = () => new Error(N.sReason?.() || "storage is read-only here");
   const local = {
     get: (...a) => call(a, async keys => {
       const stored = JSON.parse(N.sGet(json(keyList(keys))));
       return keys && typeof keys === "object" && !Array.isArray(keys) ? { ...keys, ...stored } : stored;
     }),
-    set: (...a) => call(a, async items => { if (!N.sSet(id, json(items))) throw new Error("storage is read-only here"); }),
-    remove: (...a) => call(a, async keys => { if (!N.sRemove(id, json(keyList(keys)))) throw new Error("storage is read-only here"); }),
-    clear: (...a) => call(a, async () => { if (!N.sClear(id)) throw new Error("storage is read-only here"); }),
+    set: (...a) => call(a, async items => { if (!N.sSet(id, json(items))) throw refused(); }),
+    remove: (...a) => call(a, async keys => { if (!N.sRemove(id, json(keyList(keys)))) throw refused(); }),
+    clear: (...a) => call(a, async () => { if (!N.sClear(id)) throw refused(); }),
     getBytesInUse: (...a) => call(a, async keys => N.sGet(json(keyList(keys))).length),
   };
   const mem = new Map();

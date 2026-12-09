@@ -47,7 +47,9 @@ function hub() {
       }
     },
     sGet: keys => JSON.stringify(Object.fromEntries(Object.entries(store).filter(([k]) => keys === "null" || JSON.parse(keys).includes(k)))),
+    sReason: () => "dictionary list changed, retry",
     sSet(from, json) {
+      if (json.includes("refuse")) return false;
       const changes = {};
       for (const [k, v] of Object.entries(JSON.parse(json))) { changes[k] = { oldValue: store[k], newValue: v }; store[k] = v; }
       for (const c of contexts.values()) put(c.id, { t: "sc", c: changes });
@@ -197,4 +199,9 @@ test("a closing WebSocket ignores late frames and drops sends; wasClean follows 
   h.push(1, { t: "ws", w: 3, e: "close", d: "", code: 1006 });
   await tick();
   assert.deepEqual(closes, [["clean", 1001, true], ["aborted", 1006, false]]);
+});
+
+test("a refused storage write carries the native reason", async () => {
+  const chrome = hub().context(`${BASE}background.html`);
+  await assert.rejects(chrome.storage.local.set({ refuse: 1 }), /dictionary list changed, retry/);
 });
