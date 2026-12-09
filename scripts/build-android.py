@@ -12,6 +12,9 @@ SHIM = "android-shim.js"
 EDITS = (
     ("overlay-mode.js", "OVERLAY_MODE = false;", "OVERLAY_MODE = true;", 1),
     ("background-sharing.js", '"GameSentenceMiner overlay"', '"kumapie"', 1),
+    ("offscreen.js", 'typeof globalThis.Worker !== "function"', "globalThis.HachidoriEngine !== undefined", 1),
+    ("offscreen.js", 'import("./vendor/hoshidicts.mjs")', 'import("./android-engine.js")', 1),
+    ("offscreen.js", 'storageBackend: "idbfs",', 'storageBackend: "memory",', 1),
     ("content.js", "location.protocol === EXTENSION_PROTOCOL", 'location.href.startsWith(chrome.runtime.getURL(""))', 5),
 )
 SKIP = ("vendor/hoshidicts-threaded.wasm", "vendor/hoshidicts-threaded-idbfs.wasm")
