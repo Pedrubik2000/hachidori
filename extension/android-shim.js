@@ -110,7 +110,30 @@
     ws.dispatchEvent(event);
   };
 
+  const posts = new Map();
+  const webFetch = globalThis.fetch;
+  const loopback = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/;
+  const nativeFetch = (input, init = {}) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url;
+    if (!loopback.test(String(url)) || (init.method || "GET").toUpperCase() !== "POST" || typeof init.body !== "string") return webFetch(input, init);
+    return new Promise((resolve, reject) => {
+      if (init.signal?.aborted) { reject(init.signal.reason ?? new DOMException("Aborted", "AbortError")); return; }
+      const h = N.httpPost(id, String(url), init.body);
+      if (h < 0) { reject(new TypeError("Failed to fetch")); return; }
+      posts.set(h, { resolve, reject });
+      init.signal?.addEventListener("abort", () => { if (posts.delete(h)) reject(init.signal.reason ?? new DOMException("Aborted", "AbortError")); }, { once: true });
+    });
+  };
+
   const handlers = {
+    http: m => {
+      const p = posts.get(m.h);
+      if (!p) return;
+      posts.delete(m.h);
+      if (m.s <= 0) { p.reject(new TypeError("Failed to fetch")); return; }
+      try { p.resolve(new Response([204, 205, 304].includes(m.s) ? null : m.d, { status: m.s, headers: { "Content-Type": "application/json" } })); }
+      catch (e) { p.reject(e); }
+    },
     ws: m => {
       const ws = sockets.get(m.w);
       if (!ws) return;
@@ -256,6 +279,7 @@
 
   if (href === getURL("background.html")) {
     globalThis.WebSocket = NativeWebSocket;
+    globalThis.fetch = nativeFetch;
     addEventListener("load", () => setTimeout(() => fire(startup), 0));
   }
 })();

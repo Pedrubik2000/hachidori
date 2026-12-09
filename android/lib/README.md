@@ -23,14 +23,15 @@ host build and needs `com.squareup.okhttp3:okhttp` and `androidx.webkit:webkit`,
     hachidori.enabled = true                                   // persisted
     hachidori.extensions.installFromUrl(url, sha256)           // off the main thread; or installFromAsset(name, sha256)
     hachidori.attach(activity, overlayParent)                  // call in onResume
-    hachidori.showPopup(sentence, offset, rectOnScreen, dark)
+    hachidori.showPopup(sentence, offset, rectOnScreen, dark)  // true = shown or queued; false: no overlay or offset outside sentence
     hachidori.hidePopup(); hachidori.isShowing
     hachidori.onTapOutside = { x, y -> ... }                   // a tap on the overlay outside the popup, screen px
     hachidori.onPopupShown / onPopupHidden
     hachidori.openSettings(activity)                           // SettingsActivity, in this library
     hachidori.detach(activity)                                 // in onDestroy; hachidori.flush() in onPause
 
-`attach` returns false when Hachidori is off, no backend is set or no extension is installed. Set the backend
+`attach` returns false when Hachidori is off, no backend is set or no extension is installed. A `showPopup` before the
+overlay page has loaded is kept (the last one only) and shown when it is ready; the overlay stays hidden meanwhile. Set the backend
 before the first `attach` or `openSettings`; it is kept for the life of the process.
 
 Lifecycle: there is one hidden background page (and one engine) per process, created by the first `attach` and
@@ -46,6 +47,9 @@ between them does not reload the engine. `release()` also destroys the backgroun
   (below). `HachidoriStoreProvider` uses the same instance, so the owner's own popup and every remote client share
   one engine, one dictionary list and one stage folder. The engine has one load set: every client sees the same
   dictionaries in the same order.
+- The owner app may edit `dictionaries.json` itself: do the whole read-change-write inside
+  `synchronized(DictionaryListLock) { }`, the lock the library holds for every read and write of that file. Keep it short (file work only): the
+  engine's file reads wait on it, so never wait on the main thread or the engine inside it.
 - `RemoteBackend(context, authority)`: every call goes to the owning app through a ContentProvider. Needs no
   native library. Archives travel as ParcelFileDescriptors, never inside Bundles.
 - Owner side: declare an exported provider that extends `HachidoriStoreProvider` (override `createBackend` to

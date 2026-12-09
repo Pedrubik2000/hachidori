@@ -69,8 +69,12 @@ export async function attachAnkiAddMedia(note, files, invoke) {
     action: "storeMediaFile", params: { filename, data, deleteExisting: false },
   })) }, 30_000);
   results.forEach(({ result, error }, index) => {
-    if (error !== null || result !== uploads[index].filename) failed(uploads[index], error !== null
-      ? describeAnkiConnectError(error) : "Anki stored media under a different filename.");
+    const file = uploads[index];
+    if (error !== null || typeof result !== "string" || !result) {
+      failed(file, error !== null ? describeAnkiConnectError(error) : "Anki stored media under a different filename.");
+    } else if (result !== file.filename) {
+      for (const field of Object.keys(note.fields)) note.fields[field] = note.fields[field].replaceAll(file.filename, result);
+    }
   });
   return warnings;
 }

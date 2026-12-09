@@ -56,9 +56,11 @@
       return;
     }
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    const deadline = Date.now() + 15000;
     while (!window.HDReaderReady) {
       await sleep(50);
       if (g !== gen) return;
+      if (Date.now() > deadline) { HachidoriNative.popupGone(); return; }
     }
     await window.HDReaderReady;
     if (g !== gen) return;

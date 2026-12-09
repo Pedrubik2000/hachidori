@@ -46,6 +46,8 @@ class Hachidori private constructor(context: Context) {
     private var backgroundContext: MutableContextWrapper? = null
     private var popup: WebView? = null
     private var popupPending = false
+    private var popupLoaded = false
+    private var pendingShow: JSONObject? = null
     private var owner: Activity? = null
     private var lastTrim = 0L
 
@@ -79,7 +81,7 @@ class Hachidori private constructor(context: Context) {
         engine = EngineHost(store)
         return Hub(app, dir, store, ::open).also {
             hub = it
-            it.onPopupHidden = ::hidePopup
+            it.onPopupHidden = ::hideOverlay
             it.onPopupShown = { setPopupVisible(true) }
             it.onPopupGone = { setPopupVisible(false) }
             it.onPopupTap = { x, y -> popup?.let { p -> onTap(p, x.toFloat(), y.toFloat()) } }
@@ -121,7 +123,14 @@ class Hachidori private constructor(context: Context) {
         if (owner === activity && popup != null) return true
         dropOverlay()
         owner = activity
-        val overlay = newWebView(activity, POPUP_TAB, false, null) { v, url -> if (url.endsWith("/android/popup.html")) injectContentScripts(v) }.apply {
+        val overlay = newWebView(activity, POPUP_TAB, false, null) { v, url ->
+            if (v === popup && url.endsWith("/android/popup.html")) {
+                injectContentScripts(v)
+                popupLoaded = true
+                pendingShow?.let { send(v, it) }
+                pendingShow = null
+            }
+        }.apply {
             setBackgroundColor(Color.TRANSPARENT)
             visibility = View.GONE
         }
@@ -157,6 +166,8 @@ class Hachidori private constructor(context: Context) {
         view.destroy()
         popup = null
         popupPending = false
+        popupLoaded = false
+        pendingShow = null
     }
 
     fun detach(activity: Activity) {
@@ -184,20 +195,30 @@ class Hachidori private constructor(context: Context) {
         hub?.flush()
     }
 
-    fun showPopup(sentence: String, offset: Int, rectOnScreen: Rect, dark: Boolean) {
-        val view = popup ?: return
-        if (sentence.isEmpty() || offset !in sentence.indices) return
+    fun showPopup(sentence: String, offset: Int, rectOnScreen: Rect, dark: Boolean): Boolean {
+        val view = popup ?: return false
+        if (sentence.isEmpty() || offset !in sentence.indices) return false
         val at = IntArray(2)
         view.getLocationOnScreen(at)
         val request = JSONObject().put("sentence", sentence).put("offset", offset).put("dark", dark).put(
             "rect", JSONObject().put("left", rectOnScreen.left - at[0]).put("top", rectOnScreen.top - at[1])
                 .put("width", rectOnScreen.width()).put("height", rectOnScreen.height()),
         )
+        if (popupLoaded) send(view, request) else pendingShow = request
+        return true
+    }
+
+    private fun send(view: WebView, request: JSONObject) {
         setPopupVisible(true)
-        view.evaluateJavascript("window.hdShowPopup&&hdShowPopup($request)", null)
+        view.evaluateJavascript("window.hdShowPopup?(hdShowPopup($request),true):false") { if (it != "true" && view === popup) hideOverlay() }
     }
 
     fun hidePopup() {
+        pendingShow = null
+        hideOverlay()
+    }
+
+    private fun hideOverlay() {
         val view = popup ?: return
         if (view.visibility == View.GONE) return
         scheduleTrim()

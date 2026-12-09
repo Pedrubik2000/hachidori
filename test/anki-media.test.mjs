@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAnkiMediaStore } from "../extension/anki-media.js";
+import { attachAnkiAddMedia, createAnkiMediaStore } from "../extension/anki-media.js";
 
 const filename = (character, extension) => `hachidori_${character.repeat(64)}.${extension}`;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
@@ -310,4 +310,13 @@ test("browser-decoded pronunciation keeps legal leading bytes and existing long 
   });
   assert.equal(result.status, "stored");
   assert.equal(result.bytes, bytes.length);
+});
+
+test("embedded media stored under another name is referenced by that name", async () => {
+  const name = filename("a", "png");
+  const note = { fields: { Glossary: `<div><img src="${name}"></div>` } };
+  const invoke = async (action, params) => params.actions.map(() => ({ result: "hachidori_a_123.png", error: null }));
+  const warnings = await attachAnkiAddMedia(note, [{ filename: name, data: PNG.toString("base64"), kind: "dictionary image", type: "picture", required: true }], invoke);
+  assert.deepEqual(warnings, []);
+  assert.equal(note.fields.Glossary, '<div><img src="hachidori_a_123.png"></div>');
 });

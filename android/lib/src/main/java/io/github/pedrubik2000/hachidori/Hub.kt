@@ -11,6 +11,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.io.File
@@ -42,6 +45,8 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     private var nextWs = 0
     private val socks = HashMap<Int, Sock>()
     private val http by lazy { OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build() }
+    private val local by lazy { http.newBuilder().readTimeout(2, java.util.concurrent.TimeUnit.MINUTES).build() }
+    private var nextPost = 0
     var onPopupHidden: () -> Unit = {}
     var onPopupShown: () -> Unit = {}
     var onPopupGone: () -> Unit = {}
@@ -347,6 +352,21 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             })
             socks[w] = Sock(from, ws)
             w
+        }
+
+        @JavascriptInterface fun httpPost(from: Int, url: String, body: String): Int = locked {
+            val target = url.toHttpUrlOrNull()
+            if (!trusted || own(from) == null || target == null || target.scheme != "http" || target.host !in setOf("127.0.0.1", "localhost")) return@locked -1
+            val h = ++nextPost
+            val request = okhttp3.Request.Builder().url(target).post(body.toRequestBody("application/json".toMediaType())).build()
+            local.newCall(request).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) = locked { deliver(from, JSONObject().put("t", "http").put("h", h).put("s", 0)) }
+                override fun onResponse(call: okhttp3.Call, response: Response) {
+                    val text = response.use { r -> runCatching { r.body.string() }.getOrNull()?.let { r.code to it } }
+                    locked { deliver(from, JSONObject().put("t", "http").put("h", h).put("s", text?.first ?: 0).put("d", text?.second ?: "")) }
+                }
+            })
+            h
         }
 
         @JavascriptInterface fun wsSend(from: Int, w: Int, text: String) = locked {
