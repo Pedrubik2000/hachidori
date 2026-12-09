@@ -320,3 +320,24 @@ test("embedded media stored under another name is referenced by that name", asyn
   assert.deepEqual(warnings, []);
   assert.equal(note.fields.Glossary, '<div><img src="hachidori_a_123.png"></div>');
 });
+
+test("an AnkiConnect without a media inventory may rename media and the note follows the new name", async () => {
+  for (const inventoryReply of [6, new Error("unsupported action: getMediaFilesNames")]) {
+    const png = filename("c", "png");
+    const renamed = png.replace(".png", "_1765300000.png");
+    const resources = { media: [{ dictionary: "明鏡", path: "a.png", filename: png }], audioPrepared: false };
+    const appliedFields = { Back: `<img src="${png}">` };
+    const invoke = async action => {
+      if (action === "getMediaFilesNames") { if (inventoryReply instanceof Error) throw inventoryReply; return inventoryReply; }
+      if (action === "storeMediaFile") return renamed;
+      throw new Error(`Unexpected ${action}`);
+    };
+    const result = await createAnkiMediaStore().prepare({
+      request: { generation: 1 }, invoke, appliedFields, resources,
+      media: async () => ({ data: PNG.toString("base64") }), validate: async () => {},
+    });
+    assert.deepEqual(result.files, [{ filename: png, stored: renamed, status: "stored", bytes: PNG.length }]);
+    assert.equal(appliedFields.Back, `<img src="${renamed}">`);
+    assert.deepEqual(resources.storedMedia, { [png]: renamed });
+  }
+});

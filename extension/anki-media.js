@@ -11,7 +11,14 @@ function validatePayload(data, kind) {
 }
 
 async function exactMediaExists(invoke, filename) {
-  const names = await invoke("getMediaFilesNames", { pattern: filename }, 10_000);
+  let names;
+  try {
+    names = await invoke("getMediaFilesNames", { pattern: filename }, 10_000);
+  } catch (error) {
+    if (/unsupported action/iu.test(error?.message ?? "")) return null;
+    throw error;
+  }
+  if (typeof names === "number") return null;
   if (!Array.isArray(names) || names.some(name => typeof name !== "string")) {
     throw new Error("Anki returned an invalid media inventory.");
   }
@@ -111,6 +118,10 @@ async function ensure({
     }
     throw error;
   }
+  if (exists === null) {
+    if (typeof stored !== "string" || !stored) throw new Error(`Anki did not return the ${kind} filename.`);
+    return { filename, ...(stored === filename ? {} : { stored }), status: "stored", bytes };
+  }
   if (stored !== filename) {
     const exists = await exactMediaExists(invoke, filename);
     if (!exists) throw new Error(`Anki stored ${kind} under a different filename.`);
@@ -159,6 +170,12 @@ export function createAnkiMediaStore() {
       throw error;
     }
     resources.confirmedMedia = files.map(file => file.filename);
+    resources.storedMedia ??= {};
+    for (const { filename, stored } of files) {
+      if (!stored) continue;
+      resources.storedMedia[filename] = stored;
+      for (const field of Object.keys(appliedFields)) appliedFields[field] = appliedFields[field].replaceAll(filename, stored);
+    }
     return {
       files,
       required: files.length,

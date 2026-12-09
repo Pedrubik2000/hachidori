@@ -18,10 +18,14 @@ export async function enrichAnkiNote(context, { audio, render, store }) {
   const { request, invoke, noteId, appliedFields, existingFields, resolved, resources } = context;
   const warnings = [];
   const confirmed = new Set(Array.isArray(resources.confirmedMedia) ? resources.confirmedMedia : []);
+  const names = new Map(Object.entries(resources.storedMedia ?? {}));
   async function ensure(file, kind) {
-    if (confirmed.has(file.filename)) return;
-    await store(file, kind);
-    confirmed.add(file.filename);
+    if (!confirmed.has(file.filename)) {
+      const stored = (await store(file, kind))?.stored;
+      confirmed.add(file.filename);
+      if (stored) names.set(file.filename, stored);
+    }
+    return names.get(file.filename) ?? file.filename;
   }
   // Dictionary media and any first-field pronunciation have already been
   // confirmed before the note mutation. Only deferred pronunciation remains.
@@ -35,8 +39,9 @@ export async function enrichAnkiNote(context, { audio, render, store }) {
   if (!Object.keys(templates).length || (!resources.audioPrepared && !context.config.audioSources.length)) return warnings;
   try {
     const file = resources.audioPrepared ? resources.audio : await audio(request, context.config);
-    await ensure(file, "pronunciation");
-    const rendered = await render(request, templates, `[sound:${file.filename}]`, resources);
+    const name = await ensure(file, "pronunciation");
+    const rendered = await render(request, templates, `[sound:${name}]`, resources);
+    for (const [from, to] of names) for (const field of Object.keys(rendered.fields)) rendered.fields[field] = rendered.fields[field].replaceAll(from, to);
     const incoming = existingFields ? overwriteAnkiFields(rendered.fields, existingFields, templates, { includeAudio: true }) : rendered.fields;
     // Audio work may have taken seconds. Re-read just before updating; never
     // clobber an external edit or append to our already-applied text a second

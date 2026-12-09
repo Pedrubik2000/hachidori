@@ -199,17 +199,21 @@ export function createAnkiWorkerService({
     const taken = takePendingMedia(kind, context);
     if (!taken.pending) return taken;
     const { filename, pending, without } = taken;
-    const { invoke } = context;
+    const { invoke, appliedFields, resources } = context;
+    let stored;
     try {
-      const stored = await invoke("storeMediaFile", { filename, data: pending.data, deleteExisting: false }, 30_000);
-      if (stored !== filename) throw new Error("Anki stored it under a different filename.");
+      stored = await invoke("storeMediaFile", { filename, data: pending.data, deleteExisting: false }, 30_000);
+      if (typeof stored !== "string" || !stored) throw new Error("Anki did not return the stored filename.");
     } catch (error) {
       // The store may have happened even though its answer did not arrive, and
       // the note is about to be written without the media: take it back out.
       await releaseCapturedMedia({ writeResources: { [CAPTURED_MEDIA[kind].resourceKey]: filename }, invoke });
       return without(error.message);
     }
-    return { filename };
+    const { reference } = CAPTURED_MEDIA[kind];
+    if (stored !== filename && resources) (resources.storedMedia ??= {})[filename] = stored;
+    for (const field of Object.keys(appliedFields)) appliedFields[field] = appliedFields[field].replaceAll(reference(filename), reference(stored));
+    return { filename: stored };
   }
 
   async function storePendingScreenshot(context) {
