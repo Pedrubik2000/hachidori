@@ -1,0 +1,171 @@
+package io.github.pedrubik2000.hachidori
+
+import android.util.AtomicFile
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+internal const val DICTIONARY_STATE = "dictionaryState"
+internal const val ROOT = "/dicts/"
+internal const val LIST_FILE = "dictionaries.json"
+private const val HIDDEN_PREFIX = "kumapie series characters · al:"
+private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
+
+internal fun folderName(title: String): String {
+    if (title.isNotEmpty() && title != "." && title != ".." && title.none { it == '/' || it == '\\' || it == '\u0000' }) return title
+    var hash = 0x811c9dc5.toInt()
+    for (b in title.toByteArray()) hash = (hash xor (b.toInt() and 0xff)) * 0x01000193
+    return title.map { if (it == '/' || it == '\\' || it == ':' || it == '\u0000') '_' else it }.joinToString("") + " #%08x".format(hash)
+}
+
+internal class DictionaryStore(val dir: File) {
+    init { dir.mkdirs() }
+    private val listFile = File(dir, LIST_FILE)
+    private val file = AtomicFile(listFile)
+    private val indexes = HashMap<String, Pair<Long, JSONObject>>()
+    private var refusedAt = 0L
+    private var refusedSet = emptySet<String>()
+
+    private fun load(): List<JSONObject> = runCatching {
+        val a = JSONArray(String(file.readFully()))
+        (0 until a.length()).map { a.getJSONObject(it) }
+    }.getOrDefault(emptyList())
+
+    private fun save(list: List<JSONObject>): Boolean {
+        val out = file.startWrite()
+        return try {
+            out.write(JSONArray(list).toString().toByteArray())
+            file.finishWrite(out)
+            true
+        } catch (e: java.io.IOException) {
+            file.failWrite(out)
+            Log.w("Hachidori", "dictionaries.json not written: $e")
+            false
+        }
+    }
+
+    private fun hidden(e: JSONObject) = e.optString("title").startsWith(HIDDEN_PREFIX)
+
+    private fun index(folder: String): JSONObject? {
+        val f = File(File(dir, folder), "index.json")
+        if (!f.isFile) return null
+        val stamp = f.lastModified() xor f.length()
+        indexes[folder]?.takeIf { it.first == stamp }?.let { return it.second }
+        return runCatching { JSONObject(f.readText()) }.getOrNull()?.also { indexes[folder] = stamp to it }
+    }
+
+    private fun supported(e: JSONObject): Boolean {
+        val folder = e.getString("folder")
+        val title = index(folder)?.optString("title") ?: return true
+        return folder.substringAfterLast('/') == folderName(title)
+    }
+
+    @Synchronized fun refused(): Set<String> {
+        val stamp = listFile.lastModified() xor (listFile.length() shl 40)
+        if (stamp != refusedAt) {
+            val all = load()
+            val odd = all.filterNot(::hidden).filterNot(::supported).map { it.getString("folder") }
+            if (odd.isNotEmpty()) Log.w("Hachidori", "dictionaries kept out of Hachidori (folder is not the upstream folder name of the title): $odd")
+            refusedSet = all.filter(::hidden).map { it.getString("folder") }.toSet() + odd
+            refusedAt = stamp
+        }
+        return refusedSet
+    }
+
+    private fun longKey(folder: String): Int = runCatching {
+        val h = File(File(dir, folder), "scan.idx").inputStream().use { it.readNBytes(16) }
+        val b = java.nio.ByteBuffer.wrap(h).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        if (h.size == 16 && b.getInt(0) == 0x49534448 && b.getInt(4) == 1) b.getShort(12).toInt() and 0xffff else 0
+    }.getOrDefault(0)
+
+    private fun id(title: String) = MessageDigest.getInstance("SHA-256").digest(title.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+
+    private fun n(o: JSONObject?, vararg path: String): Long {
+        var cur: JSONObject? = o
+        for (p in path.dropLast(1)) cur = cur?.optJSONObject(p)
+        return cur?.optLong(path.last()) ?: 0
+    }
+
+    private fun text(v: String?): Any = if (v.isNullOrBlank() || v == "null") JSONObject.NULL else v
+
+    private fun row(e: JSONObject, index: JSONObject, old: JSONObject?, syncEnabled: Boolean): JSONObject {
+        val folder = e.getString("folder")
+        val title = index.optString("title", e.getString("title"))
+        val installed = index.optLong("importDate", -1).takeIf { it > 0 }?.let { ISO.format(Instant.ofEpochMilli(it)) }
+            ?: old?.optString("installedAt")?.takeIf { it.isNotEmpty() } ?: ISO.format(Instant.ofEpochMilli(File(dir, folder).lastModified()))
+        val r = old?.let { JSONObject(it.toString()) } ?: JSONObject()
+            .put("displayName", JSONObject.NULL).put("favorite", false).put("lastUpdateCheck", JSONObject.NULL)
+            .put("isUpdatable", index.optBoolean("isUpdatable"))
+            .put("indexUrl", text(index.optString("indexUrl"))).put("downloadUrl", text(index.optString("downloadUrl")))
+        if (old == null || syncEnabled) r.put("enabled", e.optBoolean("enabled", true))
+        return r.put("id", id(title)).put("title", title).put("path", ROOT + folder)
+            .put("revision", index.optString("revision"))
+            .put("language", text(index.optString("sourceLanguage"))).put("frequencyMode", text(index.optString("frequencyMode")))
+            .put("termCount", n(index, "counts", "terms", "total"))
+            .put("frequencyCount", n(index, "counts", "termMeta", "freq") + n(index, "counts", "kanjiMeta", "freq"))
+            .put("pitchCount", n(index, "counts", "termMeta", "pitch") + n(index, "counts", "termMeta", "ipa"))
+            .put("kanjiCount", n(index, "counts", "kanji", "total")).put("mediaCount", n(index, "counts", "media", "total"))
+            .put("longKeyLength", longKey(folder)).put("installedAt", installed)
+    }
+
+    private fun rows(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }
+
+    @Synchronized fun state(stored: JSONObject?): JSONObject? {
+        val profiles = stored?.has("profiles") == true
+        val old = rows(stored?.optJSONArray("dictionaries")).associateBy { it.optString("path") }
+        val fresh = load().filterNot(::hidden).filter(::supported).mapNotNull { e ->
+            val idx = index(e.getString("folder")) ?: return@mapNotNull null
+            row(e, idx, old[ROOT + e.getString("folder")], !profiles)
+        }
+        if (stored == null && fresh.isEmpty()) return null
+        val next = if (profiles) {
+            val freshByPath = fresh.associateBy { it.getString("path") }
+            old.values.mapNotNull { freshByPath[it.optString("path")] } + fresh.filter { it.getString("path") !in old }
+        } else fresh
+        val same = stored != null && old.size == next.size && rows(stored.optJSONArray("dictionaries")).let { a ->
+            next.indices.all { i -> a[i].let { it.optString("path") == next[i].getString("path") && it.optBoolean("enabled") == next[i].getBoolean("enabled") && it.optString("id") == next[i].getString("id") && it.optLong("termCount") == next[i].getLong("termCount") } }
+        }
+        if (same) return stored
+        if (profiles) Log.w("Hachidori", "dictionaryState has profiles: the dictionary set is synced, enabled flags and profile membership are not")
+        val out = JSONObject(stored?.toString() ?: """{"schemaVersion":1,"revision":-1,"groups":[]}""")
+        return out.put("dictionaries", JSONArray(next)).put("revision", out.optLong("revision", -1) + 1)
+    }
+
+    @Synchronized fun clearVisible(): Boolean {
+        val refused = refused()
+        return save(load().filter { hidden(it) || it.getString("folder") in refused })
+    }
+
+    @Synchronized fun apply(state: JSONObject): JSONObject? {
+        val rows = rows(state.optJSONArray("dictionaries"))
+        val profiles = state.has("profiles")
+        val list = load()
+        val byFolder = list.associateBy { it.getString("folder") }
+        val refused = refused()
+        val shown = ArrayList<JSONObject>()
+        for (r in rows) {
+            val folder = r.optString("path").removePrefix(ROOT)
+            if (folder in refused) continue
+            val existing = byFolder[folder]
+            val e = existing ?: JSONObject().put("folder", folder).put("title", r.optString("title")).put("lang", (r.opt("language") as? String)?.takeIf { it.isNotBlank() } ?: "ja").put("group", "")
+            e.put("revision", r.optString("revision")).put("terms", r.optLong("termCount")).put("freq", r.optLong("frequencyCount"))
+                .put("pitch", r.optLong("pitchCount")).put("kanji", r.optLong("kanjiCount"))
+                .put("updatable", r.optBoolean("isUpdatable")).put("indexUrl", r.opt("indexUrl")?.takeIf { it != JSONObject.NULL }).put("downloadUrl", r.opt("downloadUrl")?.takeIf { it != JSONObject.NULL })
+            if (existing == null || !profiles) e.put("enabled", r.optBoolean("enabled", true))
+            shown += e
+        }
+        val kept = list.filter { hidden(it) || it.getString("folder") in refused }
+        val out = ArrayList<JSONObject>()
+        var next = 0
+        for (e in list) {
+            if (e in kept) out += e else if (next < shown.size) out += shown[next++]
+        }
+        out += shown.drop(next)
+        return if (save(out)) state else null
+    }
+}

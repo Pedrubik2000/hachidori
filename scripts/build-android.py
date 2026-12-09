@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
+import zipfile
 
 from firefox_manifest import firefox_manifest
 
@@ -48,13 +50,28 @@ def add_shim(page):
     page.write_text(text, encoding="utf-8")
 
 
+def write_zip(output, directory, version):
+    directory.mkdir(parents=True, exist_ok=True)
+    archive = directory / f"hachidori-android-{version}.zip"
+    files = [path for path in sorted(output.rglob("*")) if path.is_file()]
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(files, key=lambda p: p != output / "manifest.json"):
+            z.write(path, path.relative_to(output).as_posix())
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    (directory / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+    return archive, digest
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Write the extension for Android WebViews: Firefox manifest, overlay mode on, "
                     "android-shim.js first in every page and content script.")
     parser.add_argument("--output-dir", type=Path, required=True,
                         help="New or empty directory, or an earlier output of this script, to write the build to")
-    output = parser.parse_args().output_dir.resolve()
+    parser.add_argument("--zip", type=Path, metavar="DIR",
+                        help="Also write hachidori-android-<version>.zip and its .sha256 into DIR")
+    args = parser.parse_args()
+    output = args.output_dir.resolve()
     if output.is_relative_to(EXTENSION) or EXTENSION.is_relative_to(output):
         parser.error("Choose an output directory outside extension/.")
     if output.exists() and any(output.iterdir()) and not previous_build(output):
@@ -70,6 +87,9 @@ def main():
         edit(output, name, old, new, count)
     for page in output.glob("*.html"):
         add_shim(page)
+    if args.zip:
+        archive, digest = write_zip(output, args.zip.resolve(), manifest["version"])
+        print(archive, digest)
     print(output)
 
 
