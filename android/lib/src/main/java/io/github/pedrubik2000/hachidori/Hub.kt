@@ -224,6 +224,16 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             route(src, r, json, if (!trusted) emptyList() else ctxs.values.filter { !it.page && it.tabId == tabId }, "tab$tabId")
         }
 
+        @JavascriptInterface fun run(from: Int, tabId: Int, documentIds: String, code: String): Int = locked {
+            if (!trusted || own(from) == null) return@locked 0
+            val docs = runCatching { JSONArray(documentIds) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
+            val tab = ctxs.values.filter { !it.page && it.tabId == tabId }
+            if (tab.any { it.frameId != 0 && "doc${it.id}" in docs }) return@locked 0
+            val views = tab.filter { it.frameId == 0 && (docs.isEmpty() || "doc${it.id}" in docs) }.map { it.view }.distinct()
+            main.post { views.filter { v -> locked { ctxs.values.any { it.view === v } } }.forEach { it.evaluateJavascript(code, null) } }
+            views.size
+        }
+
         @JavascriptInterface fun tabs(): String = locked {
             val out = JSONArray()
             if (trusted) ctxs.values.filter { !it.page }.distinctBy { it.tabId }.forEach { out.put(JSONObject().put("id", it.tabId).put("url", it.tabUrl)) }

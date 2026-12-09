@@ -239,7 +239,15 @@
     runtime,
     storage: { local, session, sync: { getBytesInUse: ok(0) }, onChanged },
     alarms: { getAll: ok([]) },
-    scripting: { getRegisteredContentScripts: ok([]) },
+    scripting: {
+      getRegisteredContentScripts: ok([]),
+      executeScript: (...a) => call(a, async ({ target, func, args = [] }) => {
+        if (typeof func !== "function") throw new Error("Only func is supported.");
+        const n = N.run(id, target.tabId, json(target.documentIds ?? []), `(${func})(...${json(args)})`);
+        if (n === 0) throw new Error("No frame to run the script in.");
+        return Array.from({ length: n }, () => ({ frameId: 0, result: undefined }));
+      }),
+    },
     tabs: {
       create: openUrl,
       update: (...a) => call(a, async (t, o) => { if (o?.url) N.openUrl(o.url); return tab(); }),
