@@ -3,9 +3,12 @@ package io.github.pedrubik2000.hachidori
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Binder
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
@@ -18,7 +21,7 @@ open class HachidoriStoreProvider : ContentProvider() {
     private var nextResult = 0L
 
     protected open fun createBackend(context: Context): DictionaryBackend =
-        LocalBackend(context, File(context.getExternalFilesDir(null) ?: context.filesDir, "yomitan"))
+        LocalBackend.get(context, File(context.getExternalFilesDir(null) ?: context.filesDir, "yomitan"))
 
     private fun answer(text: String): Bundle {
         if (text.length <= INLINE_LIMIT) return Bundle().apply { putString("r", text) }
@@ -27,7 +30,13 @@ open class HachidoriStoreProvider : ContentProvider() {
         return Bundle().apply { putString("file", name) }
     }
 
+    private fun requireSameSignature() {
+        val packages = requireNotNull(context).packageManager
+        if (packages.checkSignatures(Binder.getCallingUid(), Process.myUid()) != PackageManager.SIGNATURE_MATCH) throw SecurityException("caller is not signed with the owner's key")
+    }
+
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        requireSameSignature()
         val a = extras?.getString("a").orEmpty()
         val b = extras?.getString("b").orEmpty()
         val c = extras?.getString("c").orEmpty()
@@ -41,7 +50,9 @@ open class HachidoriStoreProvider : ContentProvider() {
         }
     }
 
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? = when (uri.pathSegments.firstOrNull()) {
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? = requireSameSignature().let { open(uri, mode) }
+
+    private fun open(uri: Uri, mode: String): ParcelFileDescriptor? = when (uri.pathSegments.firstOrNull()) {
         "stream" -> store.openStream(uri.getQueryParameter("path").orEmpty(), mode != "r")
         "result" -> {
             val file = File(results, uri.getQueryParameter("name").orEmpty()).takeIf { it.parentFile == results && it.isFile } ?: throw FileNotFoundException()

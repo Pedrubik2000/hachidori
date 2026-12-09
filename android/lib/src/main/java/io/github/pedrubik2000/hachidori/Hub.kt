@@ -101,15 +101,20 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     }
 
     private var reason = ""
+    private val dictLock = Any()
 
-    private fun clearList(): Boolean = backend.clearVisible().also { if (!it) reason = "dictionary list could not be saved" }
+    private fun refuse(why: String) = locked { reason = why }
+
+    private fun clearList(): Boolean = backend.clearVisible().also { if (!it) refuse("dictionary list could not be saved") }
 
     private fun dictionaryState() {
-        val old = store.optJSONObject(DICTIONARY_STATE)
+        val old = locked { store.optJSONObject(DICTIONARY_STATE) }
         val next = backend.state(old)
-        if (next === old) return
-        if (next == null) store.remove(DICTIONARY_STATE) else store.put(DICTIONARY_STATE, next)
-        changed(-1, JSONObject().put(DICTIONARY_STATE, JSONObject().apply { if (next != null) put("newValue", next); if (old != null) put("oldValue", old) }))
+        if (next?.toString() == old?.toString()) return
+        locked {
+            if (next == null) store.remove(DICTIONARY_STATE) else store.put(DICTIONARY_STATE, next)
+            changed(-1, JSONObject().put(DICTIONARY_STATE, JSONObject().apply { if (next != null) put("newValue", next); if (old != null) put("oldValue", old) }))
+        }
     }
 
     private fun write() {
@@ -249,62 +254,73 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             if (own(from) != null) closePort(p, from)
         }
 
-        @JavascriptInterface fun sGet(keys: String): String = locked {
-            if (keys == "null" || DICTIONARY_STATE in keys) dictionaryState()
-            if (keys == "null") return@locked store.toString()
-            val list = JSONArray(keys)
-            val out = JSONObject()
-            for (i in 0 until list.length()) store.opt(list.getString(i))?.let { out.put(list.getString(i), it) }
-            out.toString()
+        @JavascriptInterface fun sGet(keys: String): String {
+            if (keys == "null" || DICTIONARY_STATE in keys) synchronized(dictLock) { dictionaryState() }
+            return locked {
+                if (keys == "null") return@locked store.toString()
+                val list = JSONArray(keys)
+                val out = JSONObject()
+                for (i in 0 until list.length()) store.opt(list.getString(i))?.let { out.put(list.getString(i), it) }
+                out.toString()
+            }
         }
 
-        @JavascriptInterface fun sSet(from: Int, json: String): Boolean = locked {
-            if (!trusted || own(from) == null) return@locked false
+        @JavascriptInterface fun sSet(from: Int, json: String): Boolean {
+            if (!trusted || locked { own(from) } == null) return false
             val items = JSONObject(json)
             items.optJSONObject(DICTIONARY_STATE)?.let { incoming ->
-                dictionaryState()
-                val current = store.optJSONObject(DICTIONARY_STATE)?.optLong("revision", -1) ?: -1
-                if (incoming.optLong("revision", -1) <= current) {
-                    log("dictionaryState write refused: revision ${incoming.optLong("revision", -1)} after $current")
-                    reason = "dictionary list changed, retry"
-                    return@locked false
+                val applied = synchronized(dictLock) {
+                    dictionaryState()
+                    val current = locked { store.optJSONObject(DICTIONARY_STATE)?.optLong("revision", -1) ?: -1 }
+                    if (incoming.optLong("revision", -1) <= current) {
+                        log("dictionaryState write refused: revision ${incoming.optLong("revision", -1)} after $current")
+                        refuse("dictionary list changed, retry")
+                        return false
+                    }
+                    backend.apply(incoming)
+                } ?: run {
+                    refuse("dictionary list could not be saved")
+                    return false
                 }
-                items.put(DICTIONARY_STATE, backend.apply(incoming) ?: run {
-                    reason = "dictionary list could not be saved"
-                    return@locked false
-                })
+                items.put(DICTIONARY_STATE, applied)
             }
-            val changes = JSONObject()
-            for (k in items.keys()) {
-                val old = store.opt(k)
-                val new = items.get(k)
-                if (old?.toString() == new.toString()) continue
-                changes.put(k, JSONObject().put("newValue", new).apply { if (old != null) put("oldValue", old) })
-                store.put(k, new)
+            return locked {
+                val changes = JSONObject()
+                for (k in items.keys()) {
+                    val old = store.opt(k)
+                    val new = items.get(k)
+                    if (old?.toString() == new.toString()) continue
+                    changes.put(k, JSONObject().put("newValue", new).apply { if (old != null) put("oldValue", old) })
+                    store.put(k, new)
+                }
+                changed(from, changes)
+                true
             }
-            changed(from, changes)
-            true
         }
 
         @JavascriptInterface fun sReason(): String = locked { reason.also { reason = "" } }
 
-        @JavascriptInterface fun sRemove(from: Int, keys: String): Boolean = locked {
-            if (!trusted || own(from) == null) return@locked false
+        @JavascriptInterface fun sRemove(from: Int, keys: String): Boolean {
+            if (!trusted || locked { own(from) } == null) return false
             val list = JSONArray(keys)
-            if ((0 until list.length()).any { list.getString(it) == DICTIONARY_STATE } && !clearList()) return@locked false
-            val changes = JSONObject()
-            for (i in 0 until list.length()) store.remove(list.getString(i))?.let { changes.put(list.getString(i), JSONObject().put("oldValue", it)) }
-            changed(from, changes)
-            true
+            if ((0 until list.length()).any { list.getString(it) == DICTIONARY_STATE } && !synchronized(dictLock) { clearList() }) return false
+            return locked {
+                val changes = JSONObject()
+                for (i in 0 until list.length()) store.remove(list.getString(i))?.let { changes.put(list.getString(i), JSONObject().put("oldValue", it)) }
+                changed(from, changes)
+                true
+            }
         }
 
-        @JavascriptInterface fun sClear(from: Int): Boolean = locked {
-            if (!trusted || own(from) == null) return@locked false
-            if (!clearList()) return@locked false
-            val changes = JSONObject()
-            for (k in store.keys().asSequence().toList()) changes.put(k, JSONObject().put("oldValue", store.remove(k)))
-            changed(from, changes)
-            true
+        @JavascriptInterface fun sClear(from: Int): Boolean {
+            if (!trusted || locked { own(from) } == null) return false
+            if (!synchronized(dictLock) { clearList() }) return false
+            return locked {
+                val changes = JSONObject()
+                for (k in store.keys().asSequence().toList()) changes.put(k, JSONObject().put("oldValue", store.remove(k)))
+                changed(from, changes)
+                true
+            }
         }
 
         @JavascriptInterface fun wsOpen(from: Int, url: String): Int = locked {

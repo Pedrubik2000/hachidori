@@ -4,23 +4,44 @@ import android.content.ContentProviderClient
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.DeadObjectException
 import android.os.ParcelFileDescriptor
 import org.json.JSONObject
-import java.io.FileInputStream
 import java.io.IOException
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+private const val CALL_SECONDS = 10L
+private const val IMPORT_SECONDS = 600L
 
 class RemoteBackend(private val context: Context, private val authority: String) : DictionaryBackend {
     private val base = Uri.parse("content://$authority")
+    private val pool = Executors.newCachedThreadPool { Thread(it, "hachidori-remote").apply { isDaemon = true } }
     private var client: ContentProviderClient? = null
 
-    @Synchronized private fun ask(method: String, arg: String, extras: Bundle = Bundle()): Bundle {
+    @Synchronized private fun connection(): ContentProviderClient =
+        client ?: context.contentResolver.acquireUnstableContentProviderClient(base)?.also { client = it } ?: throw IOException("store provider $authority not found")
+
+    @Synchronized private fun reset() {
+        client?.let { runCatching { it.close() } }
+        client = null
+    }
+
+    private fun ask(method: String, arg: String, extras: Bundle = Bundle(), seconds: Long = CALL_SECONDS): Bundle {
         repeat(2) {
-            val c = client ?: context.contentResolver.acquireContentProviderClient(base)?.also { client = it } ?: throw IOException("store provider $authority not found")
+            val c = connection()
             try {
-                return c.call(method, arg, extras) ?: throw IOException("store provider $authority gave no answer")
-            } catch (e: android.os.RemoteException) {
-                client = null
-                runCatching { c.close() }
+                val answer = pool.submit(Callable { c.call(method, arg, extras) }).get(seconds, TimeUnit.SECONDS)
+                return answer ?: throw IOException("store provider $authority gave no answer")
+            } catch (e: ExecutionException) {
+                if (e.cause !is DeadObjectException) throw IOException("store provider $authority failed: ${e.cause}", e.cause)
+                reset()
+            } catch (e: TimeoutException) {
+                reset()
+                throw IOException("store provider $authority did not answer in $seconds s")
             }
         }
         throw IOException("store provider $authority is not answering")
@@ -34,7 +55,8 @@ class RemoteBackend(private val context: Context, private val authority: String)
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes(), Charsets.ISO_8859_1) }
     }
 
-    override fun call(fn: String, args: String): String = result(ask("call", fn, Bundle().apply { putString("a", args) }))
+    override fun call(fn: String, args: String): String =
+        result(ask("call", fn, Bundle().apply { putString("a", args) }, if (fn == "hdw_import") IMPORT_SECONDS else CALL_SECONDS))
 
     override fun fs(op: String, a: String, b: String, c: String): String =
         result(ask("fs", op, Bundle().apply { putString("a", a); putString("b", b); putString("c", c) }))

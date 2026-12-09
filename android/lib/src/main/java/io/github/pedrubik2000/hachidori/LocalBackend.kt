@@ -12,11 +12,18 @@ import java.io.RandomAccessFile
 
 private const val IMPORT_REFUSED = """{"success":false,"title":"","termCount":0,"metaCount":0,"frequencyCount":0,"pitchCount":0,"kanjiCount":0,"mediaCount":0,"skippedRecordCount":0,"unresolvedRedirectCount":0,"missingResourceCount":0,"unreadableResourceCount":0,"error":"path refused"}"""
 
-class LocalBackend(context: Context, dir: File) : DictionaryBackend {
+class LocalBackend private constructor(context: Context, dir: File) : DictionaryBackend {
     private val dicts = DictionaryStore(dir)
     private val stage = File(context.applicationContext.cacheDir, "hdw-stage").apply { deleteRecursively(); mkdirs() }
 
     init { NativeEngine.setRoot(dicts.dir.path.toByteArray()) }
+
+    companion object {
+        @Volatile private var instance: LocalBackend? = null
+
+        fun get(context: Context, dir: File): LocalBackend =
+            instance ?: synchronized(this) { instance ?: LocalBackend(context.applicationContext, dir).also { instance = it } }
+    }
 
     private fun inside(f: File, base: File) = f.canonicalPath.let { it == base.canonicalPath || it.startsWith(base.canonicalPath + "/") }
 

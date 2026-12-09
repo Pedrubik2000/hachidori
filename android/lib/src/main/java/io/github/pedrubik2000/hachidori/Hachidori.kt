@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
@@ -40,10 +41,13 @@ class Hachidori private constructor(context: Context) {
     private var engine: EngineHost? = null
     private var extensionDir: File? = null
     private var background: WebView? = null
+    private var backgroundReady = false
     private var popup: WebView? = null
+    private var popupPending = false
+    private var owner: Activity? = null
     private var lastTrim = 0L
 
-    val extensions = ExtensionInstaller(app)
+    val extensions = ExtensionInstaller(app).also { it.cleanup() }
     var backend: DictionaryBackend? = null
     var onPopupShown: (() -> Unit)? = null
     var onPopupHidden: (() -> Unit)? = null
@@ -99,7 +103,11 @@ class Hachidori private constructor(context: Context) {
         val scheme = Uri.parse(url).scheme
         if (scheme != "http" && scheme != "https") return
         val intent = if (url.startsWith(HD_BASE)) Intent(app, SettingsActivity::class.java) else Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            Log.w("Hachidori", "no activity for $url")
+        }
     }
 
     fun openSettings(activity: Activity) {
@@ -108,33 +116,54 @@ class Hachidori private constructor(context: Context) {
 
     fun attach(activity: Activity, overlayParent: ViewGroup): Boolean {
         if (!enabled || hub() == null) return false
-        detach()
-        val overlay = newWebView(activity, POPUP_TAB, false) { v, url -> if (url.endsWith("/android/popup.html")) injectContentScripts(v) }.apply {
+        if (owner === activity && popup != null) return true
+        dropOverlay()
+        owner = activity
+        val overlay = newWebView(activity, POPUP_TAB, false, null) { v, url -> if (url.endsWith("/android/popup.html")) injectContentScripts(v) }.apply {
             setBackgroundColor(Color.TRANSPARENT)
             visibility = View.GONE
         }
-        val page = newWebView(activity, -1, true) { _, url ->
-            if (url == HD_BASE + "background.html") overlay.loadUrl("https://$CONTENT_HOST/android/popup.html")
-        }.apply { alpha = 0f }
         popup = overlay
-        background = page
-        overlayParent.addView(page, ViewGroup.LayoutParams(1, 1))
         overlayParent.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        page.loadUrl(HD_BASE + "background.html")
+        if (background == null) {
+            background = newWebView(app, -1, true, null) { _, url ->
+                if (url == HD_BASE + "background.html") {
+                    backgroundReady = true
+                    if (popupPending) popup?.loadUrl("https://$CONTENT_HOST/android/popup.html")
+                    popupPending = false
+                }
+            }.also { it.loadUrl(HD_BASE + "background.html") }
+        }
+        if (backgroundReady) overlay.loadUrl("https://$CONTENT_HOST/android/popup.html") else popupPending = true
         return true
     }
 
-    fun detach() {
+    private fun dropOverlay() {
         main.removeCallbacks(trim)
-        val h = hub
-        for (view in listOfNotNull(popup, background)) {
-            h?.dropView(view)
-            (view.parent as? ViewGroup)?.removeView(view)
-            view.destroy()
-        }
+        val view = popup ?: return
+        hub?.dropView(view)
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.destroy()
         popup = null
+        popupPending = false
+    }
+
+    fun detach(activity: Activity) {
+        if (owner !== activity) return
+        dropOverlay()
+        owner = null
+        hub?.flush()
+    }
+
+    fun release() {
+        owner = null
+        dropOverlay()
+        val view = background ?: return
+        hub?.dropView(view)
+        engine?.closeAll()
+        view.destroy()
         background = null
-        h?.flush()
+        backgroundReady = false
     }
 
     fun flush() {

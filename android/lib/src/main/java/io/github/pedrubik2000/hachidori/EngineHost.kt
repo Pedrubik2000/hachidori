@@ -129,6 +129,11 @@ internal class EngineHost(private val backend: DictionaryBackend) {
         }
     }
 
+    fun closeAll() = lock.withLock {
+        streams.values.forEach { it.close() }
+        streams.clear()
+    }
+
     private companion object {
         val STREAM_OPS = setOf("open", "write", "pread", "close")
     }

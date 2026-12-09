@@ -19,24 +19,33 @@ host build and needs `com.squareup.okhttp3:okhttp` and `androidx.webkit:webkit`,
 ## Use it
 
     val hachidori = Hachidori.get(context)
-    hachidori.backend = LocalBackend(context, File(getExternalFilesDir(null), "yomitan"))   // or RemoteBackend(context, authority)
+    hachidori.backend = LocalBackend.get(context, File(getExternalFilesDir(null), "yomitan"))   // or RemoteBackend(context, authority)
     hachidori.enabled = true                                   // persisted
     hachidori.extensions.installFromUrl(url, sha256)           // off the main thread; or installFromAsset(name, sha256)
-    hachidori.attach(activity, overlayParent)                  // hidden background page + popup overlay
+    hachidori.attach(activity, overlayParent)                  // call in onResume
     hachidori.showPopup(sentence, offset, rectOnScreen, dark)
     hachidori.hidePopup(); hachidori.isShowing
     hachidori.onTapOutside = { x, y -> ... }                   // a tap on the overlay outside the popup, screen px
     hachidori.onPopupShown / onPopupHidden
     hachidori.openSettings(activity)                           // SettingsActivity, in this library
-    hachidori.detach()                                         // in onDestroy; hachidori.flush() in onPause
+    hachidori.detach(activity)                                 // in onDestroy; hachidori.flush() in onPause
 
 `attach` returns false when Hachidori is off, no backend is set or no extension is installed. Set the backend
 before the first `attach` or `openSettings`; it is kept for the life of the process.
 
+Lifecycle: there is one hidden background page (and one engine) per process, created by the first `attach` and
+kept. Only the popup overlay belongs to an activity. `attach` records the calling activity as the owner and
+replaces the overlay if another activity owned it; `detach(activity)` does nothing unless that activity is the
+owner. So several activities can call `attach` in `onResume` and `detach(this)` in `onDestroy`, and switching
+between them does not reload the engine. `release()` also destroys the background page.
+
 ## Dictionaries: DictionaryBackend
 
-- `LocalBackend(context, dir)`: the owner of the store (kumapie). `dir` holds `dictionaries.json` and the
-  dictionary folders. Needs `libhachidori_native.so` (below).
+- `LocalBackend.get(context, dir)`: the owner of the store (kumapie), one instance per process. `dir` holds
+  `dictionaries.json` and the dictionary folders (the first call decides `dir`). Needs `libhachidori_native.so`
+  (below). `HachidoriStoreProvider` uses the same instance, so the owner's own popup and every remote client share
+  one engine, one dictionary list and one stage folder. The engine has one load set: every client sees the same
+  dictionaries in the same order.
 - `RemoteBackend(context, authority)`: every call goes to the owning app through a ContentProvider. Needs no
   native library. Archives travel as ParcelFileDescriptors, never inside Bundles.
 - Owner side: declare a provider that extends `HachidoriStoreProvider` (override `createBackend` to change the
@@ -46,7 +55,8 @@ before the first `attach` or `openSettings`; it is kept for the life of the proc
       <provider android:name=".YourStore" android:authorities="your.app.hstore" android:exported="true"
           android:permission="your.app.permission.HACHIDORI_STORE" />
 
-  A client app declares `<uses-permission>` for it and is signed with the same key. Measured on the emulator:
+  A client app declares `<uses-permission>` for it and is signed with the same key; the provider also checks the
+  caller's signature itself. Calls time out after 10 s (imports after 10 minutes). Measured on the emulator:
   about +1 ms per lookup through the provider.
 
 ## What the host app must add
@@ -65,11 +75,13 @@ before the first `attach` or `openSettings`; it is kept for the life of the proc
 
 The popup page keeps garbage after lookups. After each popup hide and each settings close the library asks the
 process to trim memory (`TRIM_MEMORY_RUNNING_LOW`), at most once per 60 s. The trim is app-wide, so keep your own
-caches in mind. The settings activity stays alive while a request or port is open: Back then sends the task to
-the background instead of finishing.
+caches in mind. `SettingsActivity` has its own task affinity (`<applicationId>.hachidori`). While a request or port is open, Back
+sends only that task to the background; the host app stays in front.
 
 ## Extension zip
 
 `python scripts/build-android.py --output-dir <dir> --zip <out>` writes `hachidori-android-<version>.zip` and
-`.sha256`. `ExtensionInstaller` checks the sha256, unpacks into `files/hachidori-ext/<version>/` and drops older
-versions. A new version is picked up when the process restarts.
+`.sha256`. `ExtensionInstaller` checks the sha256 and unpacks into `files/hachidori-ext/<version>-<sha8>/`. It
+never deletes the folder a running Hachidori serves from; older folders are deleted at the next process start,
+and a new build is picked up then. `installFromUrl` follows redirects (GitHub release assets redirect) and
+requires https on every hop.

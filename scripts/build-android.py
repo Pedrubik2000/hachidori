@@ -74,6 +74,8 @@ def main():
     output = args.output_dir.resolve()
     if output.is_relative_to(EXTENSION) or EXTENSION.is_relative_to(output):
         parser.error("Choose an output directory outside extension/.")
+    if args.zip and (args.zip.resolve() == output or output in args.zip.resolve().parents):
+        parser.error("Choose a --zip directory outside the output directory.")
     if output.exists() and any(output.iterdir()) and not previous_build(output):
         parser.error(f"{output} is not empty and is not an earlier Android build.")
     manifest = firefox_manifest(json.loads((EXTENSION / "manifest.json").read_text(encoding="utf-8")))
