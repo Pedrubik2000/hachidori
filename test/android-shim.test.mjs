@@ -49,6 +49,7 @@ function hub() {
       const changes = {};
       for (const [k, v] of Object.entries(JSON.parse(json))) { changes[k] = { oldValue: store[k], newValue: v }; store[k] = v; }
       for (const c of contexts.values()) put(c.id, { t: "sc", c: changes });
+      return true;
     },
     tabs: () => JSON.stringify([...contexts.values()].filter(c => !c.page).map(c => ({ id: 1, url: c.tabUrl }))),
     unregister: () => {},

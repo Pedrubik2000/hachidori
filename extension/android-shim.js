@@ -122,9 +122,9 @@
       const stored = JSON.parse(N.sGet(json(keyList(keys))));
       return keys && typeof keys === "object" && !Array.isArray(keys) ? { ...keys, ...stored } : stored;
     }),
-    set: (...a) => call(a, async items => { N.sSet(id, json(items)); }),
-    remove: (...a) => call(a, async keys => { N.sRemove(id, json(keyList(keys))); }),
-    clear: (...a) => call(a, async () => { N.sClear(id); }),
+    set: (...a) => call(a, async items => { if (!N.sSet(id, json(items))) throw new Error("storage is read-only here"); }),
+    remove: (...a) => call(a, async keys => { if (!N.sRemove(id, json(keyList(keys)))) throw new Error("storage is read-only here"); }),
+    clear: (...a) => call(a, async () => { if (!N.sClear(id)) throw new Error("storage is read-only here"); }),
     getBytesInUse: (...a) => call(a, async keys => N.sGet(json(keyList(keys))).length),
   };
   const mem = new Map();
@@ -178,7 +178,6 @@
     storage: { local, session, sync: { getBytesInUse: ok(0) }, onChanged },
     alarms: { getAll: ok([]) },
     scripting: { getRegisteredContentScripts: ok([]) },
-    userScripts: { getScripts: no("userScripts is not supported") },
     tabs: {
       create: openUrl,
       update: (...a) => call(a, async (t, o) => { if (o?.url) N.openUrl(o.url); return tab(); }),

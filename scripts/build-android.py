@@ -22,7 +22,7 @@ def previous_build(directory):
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return all(entry["js"][0] == SHIM for entry in manifest.get("content_scripts", [{"js": []}]))
+    return all(entry.get("js", [None])[:1] == [SHIM] for entry in manifest.get("content_scripts", [])) and bool(manifest.get("content_scripts"))
 
 
 def edit(output, name, old, new, count):
