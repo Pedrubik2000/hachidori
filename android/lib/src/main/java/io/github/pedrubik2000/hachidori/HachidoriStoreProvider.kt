@@ -33,12 +33,20 @@ open class HachidoriStoreProvider : ContentProvider() {
 
     protected open val allowedCertificates: Set<String> = emptySet()
 
+    private val allowedDigests by lazy {
+        allowedCertificates.mapNotNull { entry ->
+            val hex = entry.filter { it.isLetterOrDigit() }.lowercase()
+            if (hex.length == 64 && hex.all { it in "0123456789abcdef" }) hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            else null.also { android.util.Log.w("hachidori", "allowedCertificates: skipped $entry") }
+        }
+    }
+
     private fun requireAllowedCaller() {
         val uid = Binder.getCallingUid()
         val packages = requireNotNull(context).packageManager
         if (uid == Process.myUid() || packages.checkSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH) return
-        val allowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && allowedCertificates.any { hex ->
-            packages.hasSigningCertificate(uid, hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), PackageManager.CERT_INPUT_SHA256)
+        val allowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && allowedDigests.any {
+            packages.hasSigningCertificate(uid, it, PackageManager.CERT_INPUT_SHA256)
         }
         if (!allowed) throw SecurityException("caller is neither signed with the owner's key nor with an allowed certificate")
     }
