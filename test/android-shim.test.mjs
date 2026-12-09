@@ -18,11 +18,11 @@ function hub() {
     inbox.set(key, JSON.stringify(message));
     queueMicrotask(() => contexts.get(to)?.sandbox.__hdIn(to, key));
   };
-  const finish = (r, has, v) => {
+  const finish = (r, has, v, err) => {
     const request = requests.get(r);
     if (request.done) return;
     request.done = true;
-    put(request.from, { t: "rep", r, has, v });
+    put(request.from, { t: "rep", r, has, v, err });
   };
   const bridge = () => ({
     base: () => BASE,
@@ -32,13 +32,17 @@ function hub() {
     take: key => inbox.get(key),
     send(from, r, json) {
       const targets = [...contexts.values()].filter(c => c.page && c.id !== from);
-      requests.set(r, { from, left: targets.length, done: false });
+      requests.set(r, { from, left: targets.length, done: false, listeners: false });
+      if (targets.length === 0) finish(r, false, undefined, "Could not establish connection. Receiving end does not exist.");
       for (const c of targets) put(c.id, { t: "msg", r, m: JSON.parse(json), s: { url: contexts.get(from).url } });
     },
     reply(r, from, has, json) {
       const request = requests.get(r);
       if (has) finish(r, true, JSON.parse(json));
-      else if (--request.left === 0) finish(r, false);
+      else {
+        if (json !== "none") request.listeners = true;
+        if (--request.left === 0) finish(r, false, undefined, request.listeners ? undefined : "Could not establish connection. Receiving end does not exist.");
+      }
     },
     sGet: keys => JSON.stringify(Object.fromEntries(Object.entries(store).filter(([k]) => keys === "null" || JSON.parse(keys).includes(k)))),
     sSet(from, json) {
@@ -46,6 +50,7 @@ function hub() {
       for (const [k, v] of Object.entries(JSON.parse(json))) { changes[k] = { oldValue: store[k], newValue: v }; store[k] = v; }
       for (const c of contexts.values()) put(c.id, { t: "sc", c: changes });
     },
+    tabs: () => JSON.stringify([...contexts.values()].filter(c => !c.page).map(c => ({ id: 1, url: c.tabUrl }))),
     unregister: () => {},
   });
   function context(url) {
@@ -98,4 +103,34 @@ test("callback form of storage and sendMessage", async () => {
   b.runtime.onMessage.addListener((m, s, send) => { send(m + 1); });
   const reply = await new Promise(resolve => a.runtime.sendMessage(1, resolve));
   assert.equal(reply, 2);
+});
+
+test("no-listener contexts fail the send, an undefined answer stays undefined", async () => {
+  const h = hub();
+  const a = h.context(`${BASE}background.html`);
+  const b = h.context(`${BASE}settings.html`);
+  await assert.rejects(a.runtime.sendMessage({ x: 1 }), /Receiving end does not exist/);
+  b.runtime.onMessage.addListener(() => false);
+  assert.equal(await a.runtime.sendMessage({ x: 1 }), undefined);
+  b.runtime.onMessage.addListener((m, s, send) => { send(); return true; });
+  assert.equal(await a.runtime.sendMessage({ x: 1 }), undefined);
+});
+
+test("a null answer stays null", async () => {
+  const h = hub();
+  const a = h.context(`${BASE}background.html`);
+  const b = h.context(`${BASE}settings.html`);
+  b.runtime.onMessage.addListener(() => Promise.resolve(null));
+  assert.equal(await a.runtime.sendMessage({ x: 1 }), null);
+});
+
+test("tabs.query and tabs.get list the content tabs, not the caller", async () => {
+  const h = hub();
+  const a = h.context(`${BASE}background.html`);
+  assert.deepEqual(await a.tabs.query({}), []);
+  h.context("https://example.test/reader.html");
+  const [tab] = await a.tabs.query({ active: true });
+  assert.equal(tab.url, "https://example.test/reader.html");
+  assert.equal((await a.tabs.get(tab.id)).id, tab.id);
+  await assert.rejects(a.tabs.get(99), /No tab/);
 });

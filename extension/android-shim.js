@@ -81,7 +81,13 @@
   };
 
   const handlers = {
-    msg: m => dispatch(m.m, { id: EXT_ID, ...m.s }, (has, v) => N.reply(m.r, id, has, has ? json(v) : "null")),
+    msg: m => {
+      if (onMessage.ls.size === 0) { N.reply(m.r, id, false, "none"); return; }
+      dispatch(m.m, { id: EXT_ID, ...m.s }, (has, v) => {
+        const answered = has && v !== undefined;
+        N.reply(m.r, id, answered, answered ? json(v) : "null");
+      });
+    },
     rep: m => {
       const c = calls.get(m.r);
       calls.delete(m.r);
@@ -139,6 +145,8 @@
   const getURL = path => base + String(path).replace(/^\//, "");
   const openUrl = (...a) => call(a, async o => { N.openUrl(o.url ?? ""); return { id: 0, url: o.url }; });
   const ok = value => (...a) => call(a, async () => value);
+  const no = message => (...a) => call(a, async () => { throw new Error(message); });
+  const openTabs = () => JSON.parse(N.tabs()).map(t => ({ id: t.id, windowId: 1, active: true, url: t.url }));
   const startup = event();
   const runtime = {
     id: EXT_ID,
@@ -167,14 +175,22 @@
 
   const api = {
     runtime,
-    storage: { local, session, onChanged },
+    storage: { local, session, sync: { getBytesInUse: ok(0) }, onChanged },
+    alarms: { getAll: ok([]) },
+    scripting: { getRegisteredContentScripts: ok([]) },
+    userScripts: { getScripts: no("userScripts is not supported") },
     tabs: {
       create: openUrl,
       update: (...a) => call(a, async (t, o) => { if (o?.url) N.openUrl(o.url); return tab(); }),
       remove: ok(),
       sendMessage: (...a) => call(a, (tab, message) => request(r => N.tabSend(id, r, tab, json(message)))),
-      query: ok([tab()]),
-      get: ok(tab()),
+      query: (...a) => call(a, async () => openTabs()),
+      get: (...a) => call(a, async t => {
+        const found = openTabs().find(x => x.id === t);
+        if (!found) throw new Error(`No tab with id: ${t}.`);
+        return found;
+      }),
+      captureVisibleTab: no("not supported"),
       getCurrent: (...a) => call(a, async () => tabId >= 0 ? tab() : undefined),
       getZoom: ok(1),
     },
