@@ -34,6 +34,8 @@ private const val CONTENT_HOST = "appassets.androidplatform.net"
 private const val TRIM_DELAY_MS = 2000L
 private const val TRIM_GAP_MS = 60_000L
 
+enum class AnkiTarget { APP, ANKICONNECT }
+
 class Hachidori private constructor(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("hachidori", Context.MODE_PRIVATE)
@@ -56,6 +58,25 @@ class Hachidori private constructor(context: Context) {
     var onPopupShown: (() -> Unit)? = null
     var onPopupHidden: (() -> Unit)? = null
     var onTapOutside: ((x: Float, y: Float) -> Unit)? = null
+
+    var appAnki: ((JSONObject) -> JSONObject)? = null
+        set(value) { field = value; routeAnki() }
+
+    var ankiTarget: AnkiTarget
+        get() = if (prefs.getString("ankiTarget", null) == "app") AnkiTarget.APP else AnkiTarget.ANKICONNECT
+        set(value) { prefs.edit().putString("ankiTarget", if (value == AnkiTarget.APP) "app" else "ankiconnect").apply(); routeAnki() }
+
+    private fun routeAnki() { hub?.appAnki = appAnki.takeIf { ankiTarget == AnkiTarget.APP } }
+
+    fun presetAnki(deck: String, model: String, fields: Map<String, String>): Boolean {
+        val h = hub() ?: return false
+        val markers = JSONObject().apply { fields.forEach { (name, value) -> put(name, JSONObject().put("value", value).put("overwriteMode", "coalesce")) } }
+        val blank = JSONObject().apply { listOf("expression", "reading", "definition", "sentence", "frequency", "pitch", "audio", "screenshot").forEach { put(it, "") } }
+        val template = JSONObject().put("id", "default").put("name", "Default").put("deck", deck).put("model", model)
+            .put("tags", org.json.JSONArray().put("hachidori")).put("fields", blank).put("duplicateScope", "model")
+            .put("duplicateBehavior", "prevent").put("captureScreenshot", false).put("fieldTemplates", markers)
+        return h.presetAnki(template)
+    }
 
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", false)
@@ -81,6 +102,7 @@ class Hachidori private constructor(context: Context) {
         engine = EngineHost(store)
         return Hub(app, dir, store, ::open).also {
             hub = it
+            routeAnki()
             it.onPopupHidden = ::hideOverlay
             it.onPopupShown = { setPopupVisible(true) }
             it.onPopupGone = { setPopupVisible(false) }
@@ -115,7 +137,23 @@ class Hachidori private constructor(context: Context) {
     }
 
     fun openSettings(activity: Activity) {
-        if (hub() != null) activity.startActivity(Intent(activity, SettingsActivity::class.java))
+        if (hub() == null) return
+        backgroundPage()
+        activity.startActivity(Intent(activity, SettingsActivity::class.java))
+    }
+
+    private fun backgroundPage(): WebView = background ?: MutableContextWrapper(app).let { wrapper ->
+        backgroundContext = wrapper
+        newWebView(wrapper, -1, true, null) { _, url ->
+            if (url == HD_BASE + "background.html") {
+                backgroundReady = true
+                if (popupPending) popup?.loadUrl("https://$CONTENT_HOST/android/popup.html")
+                popupPending = false
+            }
+        }.apply { alpha = 0f }.also {
+            background = it
+            it.loadUrl(HD_BASE + "background.html")
+        }
     }
 
     fun attach(activity: Activity, overlayParent: ViewGroup): Boolean {
@@ -136,19 +174,7 @@ class Hachidori private constructor(context: Context) {
         }
         popup = overlay
         overlayParent.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val page = background ?: MutableContextWrapper(app).let { wrapper ->
-            backgroundContext = wrapper
-            newWebView(wrapper, -1, true, null) { _, url ->
-                if (url == HD_BASE + "background.html") {
-                    backgroundReady = true
-                    if (popupPending) popup?.loadUrl("https://$CONTENT_HOST/android/popup.html")
-                    popupPending = false
-                }
-            }.apply { alpha = 0f }.also {
-                background = it
-                it.loadUrl(HD_BASE + "background.html")
-            }
-        }
+        val page = backgroundPage()
         if (page.parent !== overlayParent) {
             (page.parent as? ViewGroup)?.removeView(page)
             backgroundContext?.baseContext = activity

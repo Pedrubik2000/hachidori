@@ -27,6 +27,9 @@ host build and needs `com.squareup.okhttp3:okhttp` and `androidx.webkit:webkit`,
     hachidori.hidePopup(); hachidori.isShowing
     hachidori.onTapOutside = { x, y -> ... }                   // a tap on the overlay outside the popup, screen px
     hachidori.onPopupShown / onPopupHidden
+    hachidori.appAnki = { request -> reply }                   // AnkiConnect request JSON in, {result, error} out
+    hachidori.ankiTarget = AnkiTarget.APP                      // or ANKICONNECT (default); persisted per device
+    hachidori.presetAnki(deck, model, mapOf("Word" to "{expression}"))  // replaces the Anki templates; see Mining
     hachidori.openSettings(activity)                           // SettingsActivity, in this library
     hachidori.detach(activity)                                 // in onDestroy; hachidori.flush() in onPause
 
@@ -39,6 +42,19 @@ kept. Only the popup overlay belongs to an activity. `attach` records the callin
 replaces the overlay if another activity owned it; `detach(activity)` does nothing unless that activity is the
 owner. So several activities can call `attach` in `onResume` and `detach(this)` in `onDestroy`, and switching
 between them does not reload the engine. `release()` also destroys the background page.
+
+## Mining
+
+With no computer linked, the extension sends AnkiConnect requests to 127.0.0.1:8765. With `ankiTarget = APP` and
+`appAnki` set, the library answers them with `appAnki` on one worker thread instead (the app's own card store);
+otherwise they go to an AnkiConnect app on the device. With Hachidori's Sharing link on, mining goes to the computer
+before any of this. `presetAnki` writes the Default template (deck, note type, field markers such as `{expression}`,
+`{reading}`, `{furigana-plain}`, `{cloze-prefix}<b>{cloze-body}</b>{cloze-suffix}`, `{sentence-furigana-plain}`,
+`{main-definition}`, `{glossary}`, `{audio}`, `{frequencies}`, `{pitch-accent-positions}`, `{document-title}`), so
+mine works without opening Settings. It replaces every template and keeps the AnkiConnect address and key: call it
+when the user picks a target, not at every start. It returns false when no backend is set, no extension is
+installed, or the options use profiles (the experimental Profiles or Multiple languages switch). The hook answers
+only POSTs to port 8765.
 
 ## Dictionaries: DictionaryBackend
 

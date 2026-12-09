@@ -47,6 +47,22 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     private val http by lazy { OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build() }
     private val local by lazy { http.newBuilder().readTimeout(2, java.util.concurrent.TimeUnit.MINUTES).build() }
     private var nextPost = 0
+    @Volatile var appAnki: ((JSONObject) -> JSONObject)? = null
+    private val ankiWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+
+    internal fun presetAnki(template: JSONObject): Boolean = locked {
+        val old = store.optJSONObject("options") ?: JSONObject()
+        if (old.opt("profiles") is JSONArray) return@locked false
+        val anki = JSONObject((old.optJSONObject("anki") ?: JSONObject()).toString())
+        if (!anki.has("url")) anki.put("url", "http://127.0.0.1:8765")
+        if (!anki.has("apiKey")) anki.put("apiKey", "")
+        anki.put("templates", JSONArray().put(template))
+        for (key in template.keys()) if (key != "id" && key != "name") anki.put(key, template.get(key))
+        val new = JSONObject(old.toString()).put("anki", anki).put("revision", old.optLong("revision", 0) + 1)
+        store.put("options", new)
+        changed(0, JSONObject().put("options", JSONObject().put("newValue", new).put("oldValue", old)))
+        true
+    }
     var onPopupHidden: () -> Unit = {}
     var onPopupShown: () -> Unit = {}
     var onPopupGone: () -> Unit = {}
@@ -368,6 +384,13 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             val target = url.toHttpUrlOrNull()
             if (!trusted || own(from) == null || target == null || target.scheme != "http" || target.host !in setOf("127.0.0.1", "localhost")) return@locked -1
             val h = ++nextPost
+            appAnki?.takeIf { target.port == 8765 }?.let { hook ->
+                ankiWorker.execute {
+                    val reply = runCatching { hook(JSONObject(body)) }.getOrElse { JSONObject().put("result", JSONObject.NULL).put("error", it.message ?: it.toString()) }
+                    locked { deliver(from, JSONObject().put("t", "http").put("h", h).put("s", 200).put("d", reply.toString())) }
+                }
+                return@locked h
+            }
             val request = okhttp3.Request.Builder().url(target).post(body.toRequestBody("application/json".toMediaType())).build()
             local.newCall(request).enqueue(object : okhttp3.Callback {
                 override fun onFailure(call: okhttp3.Call, e: java.io.IOException) = locked { deliver(from, JSONObject().put("t", "http").put("h", h).put("s", 0)) }
