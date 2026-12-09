@@ -48,15 +48,18 @@ between them does not reload the engine. `release()` also destroys the backgroun
   dictionaries in the same order.
 - `RemoteBackend(context, authority)`: every call goes to the owning app through a ContentProvider. Needs no
   native library. Archives travel as ParcelFileDescriptors, never inside Bundles.
-- Owner side: declare a provider that extends `HachidoriStoreProvider` (override `createBackend` to change the
-  directory) and protect it with a signature permission both apps share:
+- Owner side: declare an exported provider that extends `HachidoriStoreProvider` (override `createBackend` to
+  change the directory). The provider lets in callers signed with the owner's own key, and callers whose signing
+  certificate SHA-256 is in `allowedCertificates` (override it; Android 9 or later). Apps signed with different
+  keys can share the store this way:
 
-      <permission android:name="your.app.permission.HACHIDORI_STORE" android:protectionLevel="signature" />
-      <provider android:name=".YourStore" android:authorities="your.app.hstore" android:exported="true"
-          android:permission="your.app.permission.HACHIDORI_STORE" />
+      <provider android:name=".YourStore" android:authorities="your.app.hstore" android:exported="true" />
 
-  A client app declares `<uses-permission>` for it and is signed with the same key; the provider also checks the
-  caller's signature itself. Calls time out after 60 s (imports, dictionary loads and file moves after 10 minutes). Measured on the emulator:
+      class YourStore : HachidoriStoreProvider() {
+          override val allowedCertificates = setOf("<client cert sha-256, 64 hex digits>")
+      }
+
+  Calls time out after 60 s (imports, dictionary loads and file moves after 10 minutes). Measured on the emulator:
   about +1 ms per lookup through the provider.
 
 ## What the host app must add

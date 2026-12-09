@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Binder
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.Process
@@ -30,13 +31,20 @@ open class HachidoriStoreProvider : ContentProvider() {
         return Bundle().apply { putString("file", name) }
     }
 
-    private fun requireSameSignature() {
+    protected open val allowedCertificates: Set<String> = emptySet()
+
+    private fun requireAllowedCaller() {
+        val uid = Binder.getCallingUid()
         val packages = requireNotNull(context).packageManager
-        if (packages.checkSignatures(Binder.getCallingUid(), Process.myUid()) != PackageManager.SIGNATURE_MATCH) throw SecurityException("caller is not signed with the owner's key")
+        if (uid == Process.myUid() || packages.checkSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH) return
+        val allowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && allowedCertificates.any { hex ->
+            packages.hasSigningCertificate(uid, hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), PackageManager.CERT_INPUT_SHA256)
+        }
+        if (!allowed) throw SecurityException("caller is neither signed with the owner's key nor with an allowed certificate")
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
-        requireSameSignature()
+        requireAllowedCaller()
         val a = extras?.getString("a").orEmpty()
         val b = extras?.getString("b").orEmpty()
         val c = extras?.getString("c").orEmpty()
@@ -50,7 +58,7 @@ open class HachidoriStoreProvider : ContentProvider() {
         }
     }
 
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? = requireSameSignature().let { open(uri, mode) }
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? = requireAllowedCaller().let { open(uri, mode) }
 
     private fun open(uri: Uri, mode: String): ParcelFileDescriptor? = when (uri.pathSegments.firstOrNull()) {
         "stream" -> store.openStream(uri.getQueryParameter("path").orEmpty(), mode != "r")
