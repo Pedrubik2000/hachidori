@@ -123,14 +123,24 @@ internal class DictionaryStore(val dir: File) {
             row(e, idx, old[ROOT + e.getString("folder")], !profiles)
         }
         if (stored == null && fresh.isEmpty()) return null
+        val listed = load().map { ROOT + it.getString("folder") }.toSet()
+        val freshPaths = fresh.map { it.getString("path") }.toSet()
+        val keptRows = rows(stored?.optJSONArray("dictionaries")).withIndex().filter { (_, r) -> r.optString("path") !in freshPaths && r.optString("path") in listed }
         val next = if (profiles) {
             val freshByPath = fresh.associateBy { it.getString("path") }
-            old.values.mapNotNull { freshByPath[it.optString("path")] } + fresh.filter { it.getString("path") !in old }
-        } else fresh
+            old.values.mapNotNull { freshByPath[it.optString("path")] ?: it.takeIf { r -> r.optString("path") in listed } } + fresh.filter { it.getString("path") !in old }
+        } else fresh.toMutableList().also { list -> keptRows.forEach { (i, r) -> list.add(i.coerceAtMost(list.size), r) } }
         val same = stored != null && old.size == next.size && rows(stored.optJSONArray("dictionaries")).let { a ->
-            next.indices.all { i -> a[i].let { it.optString("path") == next[i].getString("path") && it.optBoolean("enabled") == next[i].getBoolean("enabled") && it.optString("id") == next[i].getString("id") && it.optLong("termCount") == next[i].getLong("termCount") } }
+            next.indices.all { i -> a[i].let { it.optString("path") == next[i].optString("path") && it.optBoolean("enabled") == next[i].optBoolean("enabled") && it.optString("id") == next[i].optString("id") && it.optLong("termCount") == next[i].optLong("termCount") } }
         }
         if (same) return stored
+        run {
+            val nextByPath = next.associateBy { it.optString("path") }
+            val missing = old.keys.filter { it !in nextByPath }
+            val added = nextByPath.keys.filter { it !in old }
+            val changed = old.filter { (k, v) -> nextByPath[k]?.let { n -> n.optLong("termCount") != v.optLong("termCount") || n.optBoolean("enabled") != v.optBoolean("enabled") || n.optString("id") != v.optString("id") } == true }.keys
+            Log.w("Hachidori", "state diff rev=${stored?.optLong("revision")} profiles=$profiles missing=$missing added=$added changed=$changed")
+        }
         if (profiles) Log.w("Hachidori", "dictionaryState has profiles: the dictionary set is synced, enabled flags and profile membership are not")
         val out = JSONObject(stored?.toString() ?: """{"schemaVersion":1,"revision":-1,"groups":[]}""")
         return out.put("dictionaries", JSONArray(next)).put("revision", out.optLong("revision", -1) + 1)

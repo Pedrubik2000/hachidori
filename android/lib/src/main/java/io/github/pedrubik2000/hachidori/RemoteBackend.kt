@@ -14,8 +14,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-private const val CALL_SECONDS = 10L
-private const val IMPORT_SECONDS = 600L
+private const val CALL_SECONDS = 60L
+private const val LONG_SECONDS = 600L
+private val LONG_CALLS = setOf("hdw_import", "hdw_add_dict", "hdw_hash_index_paged", "hdw_set_dict_order")
+private val LONG_FS = setOf("rename", "read", "put")
 
 class RemoteBackend(private val context: Context, private val authority: String) : DictionaryBackend {
     private val base = Uri.parse("content://$authority")
@@ -55,20 +57,38 @@ class RemoteBackend(private val context: Context, private val authority: String)
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes(), Charsets.ISO_8859_1) }
     }
 
-    override fun call(fn: String, args: String): String =
-        result(ask("call", fn, Bundle().apply { putString("a", args) }, if (fn == "hdw_import") IMPORT_SECONDS else CALL_SECONDS))
+    override fun call(fn: String, args: String): String = try {
+        result(ask("call", fn, Bundle().apply { putString("a", args) }, if (fn in LONG_CALLS) LONG_SECONDS else CALL_SECONDS))
+    } catch (e: IOException) {
+        "!native-error:${e.message}"
+    }
 
-    override fun fs(op: String, a: String, b: String, c: String): String =
-        result(ask("fs", op, Bundle().apply { putString("a", a); putString("b", b); putString("c", c) }))
+    override fun fs(op: String, a: String, b: String, c: String): String = try {
+        result(ask("fs", op, Bundle().apply { putString("a", a); putString("b", b); putString("c", c) }, if (op in LONG_FS) LONG_SECONDS else CALL_SECONDS))
+    } catch (e: IOException) {
+        "err:" + if (e.message.orEmpty().contains("did not answer")) "ETIMEDOUT" else "EIO"
+    }
 
     override fun openStream(path: String, write: Boolean): ParcelFileDescriptor {
         val uri = base.buildUpon().appendPath("stream").appendQueryParameter("path", path).build()
         return context.contentResolver.openFileDescriptor(uri, if (write) "rwt" else "r") ?: throw IOException("EIO")
     }
 
-    override fun state(stored: JSONObject?): JSONObject? = ask("state", stored?.toString().orEmpty()).getString("r").orEmpty().takeIf { it.isNotEmpty() }?.let(::JSONObject)
+    override fun state(stored: JSONObject?): JSONObject? = try {
+        ask("state", stored?.toString().orEmpty()).getString("r").orEmpty().takeIf { it.isNotEmpty() }?.let(::JSONObject)
+    } catch (e: IOException) {
+        stored
+    }
 
-    override fun apply(state: JSONObject): JSONObject? = ask("apply", state.toString()).getString("r").orEmpty().takeIf { it.isNotEmpty() }?.let(::JSONObject)
+    override fun apply(state: JSONObject): JSONObject? = try {
+        ask("apply", state.toString()).getString("r").orEmpty().takeIf { it.isNotEmpty() }?.let(::JSONObject)
+    } catch (e: IOException) {
+        null
+    }
 
-    override fun clearVisible(): Boolean = ask("clear", "").getBoolean("ok")
+    override fun clearVisible(): Boolean = try {
+        ask("clear", "").getBoolean("ok")
+    } catch (e: IOException) {
+        false
+    }
 }

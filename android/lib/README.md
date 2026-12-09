@@ -56,7 +56,7 @@ between them does not reload the engine. `release()` also destroys the backgroun
           android:permission="your.app.permission.HACHIDORI_STORE" />
 
   A client app declares `<uses-permission>` for it and is signed with the same key; the provider also checks the
-  caller's signature itself. Calls time out after 10 s (imports after 10 minutes). Measured on the emulator:
+  caller's signature itself. Calls time out after 60 s (imports, dictionary loads and file moves after 10 minutes). Measured on the emulator:
   about +1 ms per lookup through the provider.
 
 ## What the host app must add

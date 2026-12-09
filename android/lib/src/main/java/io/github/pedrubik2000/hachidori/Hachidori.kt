@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
@@ -42,6 +43,7 @@ class Hachidori private constructor(context: Context) {
     private var extensionDir: File? = null
     private var background: WebView? = null
     private var backgroundReady = false
+    private var backgroundContext: MutableContextWrapper? = null
     private var popup: WebView? = null
     private var popupPending = false
     private var owner: Activity? = null
@@ -125,14 +127,23 @@ class Hachidori private constructor(context: Context) {
         }
         popup = overlay
         overlayParent.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (background == null) {
-            background = newWebView(app, -1, true, null) { _, url ->
+        val page = background ?: MutableContextWrapper(app).let { wrapper ->
+            backgroundContext = wrapper
+            newWebView(wrapper, -1, true, null) { _, url ->
                 if (url == HD_BASE + "background.html") {
                     backgroundReady = true
                     if (popupPending) popup?.loadUrl("https://$CONTENT_HOST/android/popup.html")
                     popupPending = false
                 }
-            }.also { it.loadUrl(HD_BASE + "background.html") }
+            }.apply { alpha = 0f }.also {
+                background = it
+                it.loadUrl(HD_BASE + "background.html")
+            }
+        }
+        if (page.parent !== overlayParent) {
+            (page.parent as? ViewGroup)?.removeView(page)
+            backgroundContext?.baseContext = activity
+            overlayParent.addView(page, ViewGroup.LayoutParams(1, 1))
         }
         if (backgroundReady) overlay.loadUrl("https://$CONTENT_HOST/android/popup.html") else popupPending = true
         return true
@@ -152,6 +163,8 @@ class Hachidori private constructor(context: Context) {
         if (owner !== activity) return
         dropOverlay()
         owner = null
+        background?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        backgroundContext?.baseContext = app
         hub?.flush()
     }
 
@@ -159,6 +172,7 @@ class Hachidori private constructor(context: Context) {
         owner = null
         dropOverlay()
         val view = background ?: return
+        (view.parent as? ViewGroup)?.removeView(view)
         hub?.dropView(view)
         engine?.closeAll()
         view.destroy()
