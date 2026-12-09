@@ -12,6 +12,8 @@ function hub() {
   const requests = new Map();
   const store = {};
   let nextId = 0;
+  let nextSocket = 0;
+  const sent = [];
   let nextKey = 0;
   const put = (to, message) => {
     const key = ++nextKey;
@@ -52,11 +54,18 @@ function hub() {
       return true;
     },
     tabs: () => JSON.stringify([...contexts.values()].filter(c => !c.page).map(c => ({ id: 1, url: c.tabUrl }))),
+    wsOpen(from, url) {
+      const w = ++nextSocket;
+      queueMicrotask(() => { put(from, { t: "ws", w, e: "open" }); put(from, { t: "ws", w, e: "message", d: `hello ${url}` }); });
+      return w;
+    },
+    wsSend: (from, w, text) => { sent.push(text); },
+    wsClose: (from, w, code) => put(from, { t: "ws", w, e: "close", d: "", code }),
     unregister: () => {},
   });
   function context(url) {
     const b = bridge();
-    const sandbox = { HachidoriNative: b, location: { href: url }, console, JSON, structuredClone, queueMicrotask, setTimeout, addEventListener() {}, length: 0 };
+    const sandbox = { HachidoriNative: b, location: { href: url }, console, JSON, structuredClone, queueMicrotask, setTimeout, EventTarget, Event, addEventListener() {}, length: 0 };
     sandbox.window = sandbox;
     sandbox.top = sandbox;
     vm.createContext(sandbox);
@@ -64,7 +73,7 @@ function hub() {
     contexts.get(nextId).sandbox = sandbox;
     return sandbox.chrome;
   }
-  return { context };
+  return { context, sent, sandboxes: contexts };
 }
 
 test("storage is shared and onChanged fires in every context", async () => {
@@ -134,4 +143,27 @@ test("tabs.query and tabs.get list the content tabs, not the caller", async () =
   assert.equal(tab.url, "https://example.test/reader.html");
   assert.equal((await a.tabs.get(tab.id)).id, tab.id);
   await assert.rejects(a.tabs.get(99), /No tab/);
+});
+
+test("the background context gets a native WebSocket, other contexts keep theirs", async () => {
+  const h = hub();
+  const background = h.context(`${BASE}background.html`);
+  const settings = h.context(`${BASE}settings.html`);
+  const [first, second] = [...h.sandboxes.values()].map(c => c.sandbox);
+  assert.equal(typeof second.WebSocket, "undefined");
+  const socket = new first.WebSocket("ws://127.0.0.1:8771/link");
+  const events = [];
+  socket.onopen = () => events.push("open");
+  socket.addEventListener("message", e => events.push(e.data));
+  socket.onclose = e => events.push(`close ${e.code}`);
+  assert.equal(socket.readyState, 0);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(socket.readyState, 1);
+  socket.send("ping");
+  socket.close();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(events, ["open", "hello ws://127.0.0.1:8771/link", "close 1000"]);
+  assert.deepEqual(h.sent, ["ping"]);
+  assert.equal(socket.readyState, 3);
+  assert.ok(background && settings);
 });

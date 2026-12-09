@@ -80,7 +80,43 @@
     return port;
   };
 
+  const sockets = new Map();
+  class NativeWebSocket extends EventTarget {
+    constructor(url) {
+      super();
+      this.url = String(url);
+      this.readyState = 0;
+      this.onopen = this.onmessage = this.onclose = this.onerror = null;
+      const w = N.wsOpen(id, this.url);
+      if (w < 0) throw new Error("This WebSocket address is not allowed.");
+      this.w = w;
+      sockets.set(w, this);
+    }
+    send(data) {
+      if (this.readyState !== 1) throw new Error("WebSocket is not open.");
+      N.wsSend(id, this.w, String(data));
+    }
+    close(code = 1000, reason = "") {
+      if (this.readyState >= 2) return;
+      this.readyState = 2;
+      N.wsClose(id, this.w, code, reason);
+    }
+  }
+  Object.assign(NativeWebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  const emit = (ws, type, init) => {
+    const event = Object.assign(new Event(type), init);
+    try { ws[`on${type}`]?.(event); } catch (e) { console.error(e); }
+    ws.dispatchEvent(event);
+  };
+
   const handlers = {
+    ws: m => {
+      const ws = sockets.get(m.w);
+      if (!ws) return;
+      if (m.e === "open") ws.readyState = 1;
+      if (m.e === "close") { ws.readyState = 3; sockets.delete(m.w); }
+      emit(ws, m.e, m.e === "message" ? { data: m.d } : m.e === "close" ? { code: m.code, reason: m.d, wasClean: m.code === 1000 } : {});
+    },
     msg: m => {
       if (onMessage.ls.size === 0) { N.reply(m.r, id, false, "none"); return; }
       dispatch(m.m, { id: EXT_ID, ...m.s }, (has, v) => {
@@ -216,6 +252,7 @@
   globalThis.browser = api;
 
   if (href === getURL("background.html")) {
+    globalThis.WebSocket = NativeWebSocket;
     addEventListener("load", () => setTimeout(() => fire(startup), 0));
   }
 })();

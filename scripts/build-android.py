@@ -61,6 +61,7 @@ def main():
         entry["js"].insert(0, SHIM)
     shutil.rmtree(output, ignore_errors=True)
     shutil.copytree(EXTENSION, output, ignore=lambda d, names: [n for n in names if (Path(d) / n).relative_to(EXTENSION).as_posix() in SKIP])
+    shutil.copytree(ROOT / "android", output / "android")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for name, old, new, count in EDITS:
         edit(output, name, old, new, count)
