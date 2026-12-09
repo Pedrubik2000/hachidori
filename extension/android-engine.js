@@ -42,14 +42,25 @@ const FS = {
     for (let i = 0; i < data.length; i += CHUNK) fs("put", path, toBinary(data.subarray(i, i + CHUNK)), "1");
   },
   open: (path, flags) => ({ fd: Number(fs("open", path, flags)) }),
-  close: (stream) => { fs("close", String(stream.fd)); },
+  close: (stream) => { fs("close", String(stream.fd), stream.sent ? String(stream.sent) : ""); },
   read(stream, buffer, offset, length, position) {
     const bytes = fromBinary(fs("pread", String(stream.fd), String(position), String(length)));
     buffer.set(bytes, offset);
     return bytes.length;
   },
   write(stream, data, offset, length) {
-    for (let i = 0; i < length; i += CHUNK) fs("write", String(stream.fd), toBinary(data.subarray(offset + i, offset + Math.min(length, i + CHUNK))));
+    for (let i = 0; i < length; i += CHUNK) {
+      const part = data.subarray(offset + i, offset + Math.min(length, i + CHUNK));
+      if (globalThis.HachidoriBin) {
+        const message = new Uint8Array(4 + part.length);
+        new DataView(message.buffer).setUint32(0, stream.fd);
+        message.set(part, 4);
+        globalThis.HachidoriBin.postMessage(message.buffer);
+        stream.sent = (stream.sent ?? 0) + part.length;
+      } else {
+        fs("write", String(stream.fd), toBinary(part));
+      }
+    }
     return length;
   },
 };
