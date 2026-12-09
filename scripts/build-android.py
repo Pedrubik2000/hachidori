@@ -13,6 +13,7 @@ EXTENSION = ROOT / "extension"
 SHIM = "android-shim.js"
 SHARING_NAME = ("background-sharing.js", '"GameSentenceMiner overlay"', '"kumapie"')
 OVERLAY = ("overlay-mode.js", "OVERLAY_MODE = false;", "OVERLAY_MODE = true;")
+CONTENT = ("content.js", "location.protocol === EXTENSION_PROTOCOL", 'location.href.startsWith(chrome.runtime.getURL(""))')
 SKIP = ("vendor/hoshidicts-threaded.wasm", "vendor/hoshidicts-threaded-idbfs.wasm")
 
 
@@ -36,7 +37,7 @@ def main():
     shutil.rmtree(output, ignore_errors=True)
     shutil.copytree(EXTENSION, output, ignore=lambda d, names: [n for n in names if (Path(d) / n).relative_to(EXTENSION).as_posix() in SKIP])
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    edit(output, [OVERLAY, SHARING_NAME])
+    edit(output, [OVERLAY, SHARING_NAME, CONTENT])
     for page in output.glob("*.html"):
         text = page.read_text(encoding="utf-8")
         page.write_text(text.replace("<head>", f'<head>\n    <script src="{SHIM}"></script>', 1), encoding="utf-8")
