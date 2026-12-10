@@ -68,9 +68,13 @@ function hub() {
     unregister: () => {},
     httpPost: () => 7,
     httpAbort: (from, h) => aborts.push(h),
-    scenePicture: (from, png) => scene.picture && (png ? `png:${scene.picture}` : scene.picture),
+    scene(from, audio, png) {
+      const k = ++nextKey;
+      const d = audio ? scene.audio : scene.picture && (png ? `png:${scene.picture}` : scene.picture);
+      setTimeout(() => put(from, { t: "scene", k, d }), 5);
+      return k;
+    },
     hasSceneAudio: () => scene.audio !== "",
-    sceneAudio: () => scene.audio,
   });
   function context(url) {
     const b = bridge();
@@ -235,5 +239,5 @@ test("captureVisibleTab gives the app's picture, and the background reads the ap
   assert.equal(background.__hdApp.hasAudio(), false);
   h.scene.audio = "//uQ";
   assert.equal(background.__hdApp.hasAudio(), true);
-  assert.equal(background.__hdApp.audio(), "//uQ");
+  assert.equal(await background.__hdApp.audio(), "//uQ");
 });

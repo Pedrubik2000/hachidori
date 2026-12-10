@@ -30,12 +30,16 @@
     hiding = setTimeout(() => { if (g === gen) HachidoriNative.popupHidden(); }, 150);
   });
 
+  let downOnPopup = false;
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "contextmenu"]) {
     addEventListener(type, event => {
-      if (!event.isTrusted || event.target.tagName === "HACHIDORI-HOST") return;
+      if (!event.isTrusted) return;
+      const onPopup = event.composedPath().some(node => node.tagName === "HACHIDORI-HOST");
+      if (type === "pointerdown") downOnPopup = onPopup;
+      if (onPopup) return;
       event.stopPropagation();
       event.preventDefault();
-      if (type === "pointerup") HachidoriNative.popupTap(event.clientX * devicePixelRatio, event.clientY * devicePixelRatio);
+      if (type === "pointerup" && !downOnPopup) HachidoriNative.popupTap(event.clientX * devicePixelRatio, event.clientY * devicePixelRatio);
     }, true);
   }
 

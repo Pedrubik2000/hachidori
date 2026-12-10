@@ -500,7 +500,7 @@ function answerAnkiRequest(message, sender, linkedClient = false) {
         cropOf(message.crop)), message.templateId);
     }
     if (message.type === "hd_anki_app_audio") {
-      const data = globalThis.__hdApp?.audio?.() ?? "";
+      const data = (await globalThis.__hdApp?.audio?.()) ?? "";
       return data ? service.sentenceAudio(data, message.templateId, APP_LINE_AUDIO) : { unavailable: "no-line" };
     }
     if (linkedClient && message.type === "hd_anki_status") {

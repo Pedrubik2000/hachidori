@@ -53,6 +53,8 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     @Volatile var appAnki: ((JSONObject) -> JSONObject)? = null
     @Volatile var scenePicture: (() -> ByteArray?)? = null
     @Volatile var sceneAudio: (() -> ByteArray?)? = null
+    private var nextScene = 0
+    private val sceneWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
     private val ankiWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
 
     internal fun presetAnki(template: JSONObject): Boolean = locked {
@@ -474,8 +476,8 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             return if (size < bytes.size) bytes.copyOfRange(size, bytes.size) else bytes
         }
 
-        private fun scene(from: Int, hook: (() -> ByteArray?)?, png: Boolean = false): String {
-            if (!trusted || hook == null || locked { own(from) } == null) return ""
+        private fun sceneBytes(hook: (() -> ByteArray?)?, png: Boolean): String {
+            if (hook == null) return ""
             var bytes = runCatching { hook() }.onFailure { log("scene hook: ${it.message}") }.getOrNull() ?: return ""
             if (png) bytes = java.io.ByteArrayOutputStream().also { out ->
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out) ?: return ""
@@ -483,8 +485,16 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             return android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
         }
 
-        @JavascriptInterface fun scenePicture(from: Int, png: Boolean) = scene(from, this@Hub.scenePicture, png)
-        @JavascriptInterface fun sceneAudio(from: Int) = scene(from, { this@Hub.sceneAudio?.invoke()?.let(::withoutId3) })
+        @JavascriptInterface fun scene(from: Int, audio: Boolean, png: Boolean): Int = locked {
+            if (!trusted || own(from) == null) return@locked -1
+            val k = ++nextScene
+            sceneWorker.execute {
+                val data = if (audio) sceneBytes(this@Hub.sceneAudio?.let { hook -> { hook()?.let(::withoutId3) } }, false)
+                    else sceneBytes(this@Hub.scenePicture, png)
+                locked { deliver(from, JSONObject().put("t", "scene").put("k", k).put("d", data)) }
+            }
+            k
+        }
         @JavascriptInterface fun hasScenePicture() = trusted && this@Hub.scenePicture != null
         @JavascriptInterface fun hasSceneAudio() = trusted && this@Hub.sceneAudio != null
     }

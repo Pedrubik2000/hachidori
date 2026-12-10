@@ -129,7 +129,18 @@
     });
   };
 
+  const scenes = new Map();
+  const scene = (audio, png = false) => new Promise(resolve => {
+    const k = N.scene(id, audio, png);
+    if (k < 0) { resolve(""); return; }
+    scenes.set(k, resolve);
+    setTimeout(() => { if (scenes.delete(k)) resolve(""); }, 15000);
+  });
   const handlers = {
+    scene: m => {
+      scenes.get(m.k)?.(m.d || "");
+      scenes.delete(m.k);
+    },
     http: m => {
       const p = posts.get(m.h);
       if (!p) return;
@@ -264,7 +275,7 @@
       }),
       captureVisibleTab: (...a) => call(a, async (w, o = w) => {
         const png = o?.format === "png";
-        const picture = N.scenePicture(id, png);
+        const picture = await scene(false, png);
         if (!picture) throw new Error("This app gives no picture to capture.");
         return `data:image/${png ? "png" : "jpeg"};base64,${picture}`;
       }),
@@ -297,7 +308,7 @@
   if (href === getURL("background.html")) {
     globalThis.WebSocket = NativeWebSocket;
     globalThis.fetch = nativeFetch;
-    Object.assign(globalThis.__hdApp, { hasAudio: () => N.hasSceneAudio(), audio: () => N.sceneAudio(id) });
+    Object.assign(globalThis.__hdApp, { hasAudio: () => N.hasSceneAudio(), audio: () => scene(true) });
     addEventListener("load", () => setTimeout(() => fire(startup), 0));
   }
 })();
