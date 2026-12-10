@@ -53,7 +53,7 @@ otherwise they go to an AnkiConnect app on the device. With Hachidori's Sharing 
 before any of this. `presetAnki` writes the Default template (deck, note type, field markers such as `{expression}`,
 `{reading}`, `{furigana-plain}`, `{cloze-prefix}<b>{cloze-body}</b>{cloze-suffix}`, `{sentence-furigana-plain}`,
 `{main-definition}`, `{glossary}`, `{audio}`, `{frequencies}`, `{pitch-accent-positions}`, `{document-title}`), so
-mine works without opening Settings. It replaces every template and keeps the AnkiConnect address and key: call it
+mine works without opening Settings. Capture screenshot is turned on when a field maps `{screenshot}`. It replaces every template and keeps the AnkiConnect address and key: call it
 when the user picks a target, not at every start. It returns false when no backend is set, no extension is
 installed, or the options use profiles (the experimental Profiles or Multiple languages switch). The hook answers
 only POSTs to port 8765, `guiBrowse` (the popup's View button) included: the app opens its own card. Without the hook, a `guiBrowse` is not sent to the AnkiConnect app, whose

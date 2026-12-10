@@ -80,7 +80,7 @@ class Hachidori private constructor(context: Context) {
         val blank = JSONObject().apply { listOf("expression", "reading", "definition", "sentence", "frequency", "pitch", "audio", "screenshot").forEach { put(it, "") } }
         val template = JSONObject().put("id", "default").put("name", "Default").put("deck", deck).put("model", model)
             .put("tags", org.json.JSONArray().put("hachidori")).put("fields", blank).put("duplicateScope", "model")
-            .put("duplicateBehavior", "prevent").put("captureScreenshot", false).put("fieldTemplates", markers)
+            .put("duplicateBehavior", "prevent").put("captureScreenshot", fields.values.any { "{screenshot}" in it }).put("fieldTemplates", markers)
         return h.presetAnki(template)
     }
 
