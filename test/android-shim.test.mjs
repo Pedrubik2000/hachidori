@@ -15,6 +15,7 @@ function hub() {
   let nextSocket = 0;
   const sent = [];
   const aborts = [];
+  const scene = { picture: "", audio: "" };
   let nextKey = 0;
   const put = (to, message) => {
     const key = ++nextKey;
@@ -67,6 +68,9 @@ function hub() {
     unregister: () => {},
     httpPost: () => 7,
     httpAbort: (from, h) => aborts.push(h),
+    scenePicture: (from, png) => scene.picture && (png ? `png:${scene.picture}` : scene.picture),
+    hasSceneAudio: () => scene.audio !== "",
+    sceneAudio: () => scene.audio,
   });
   function context(url) {
     const b = bridge();
@@ -78,7 +82,7 @@ function hub() {
     contexts.get(nextId).sandbox = sandbox;
     return sandbox.chrome;
   }
-  return { context, sent, aborts, sandboxes: contexts, push: put };
+  return { context, sent, aborts, scene, sandboxes: contexts, push: put };
 }
 
 test("storage is shared and onChanged fires in every context", async () => {
@@ -218,4 +222,18 @@ test("an aborted loopback POST is cancelled on the native side", async () => {
   controller.abort();
   await assert.rejects(reply);
   assert.deepEqual(h.aborts, [7]);
+});
+
+test("captureVisibleTab gives the app's picture, and the background reads the app's line audio", async () => {
+  const h = hub();
+  const chrome = h.context(`${BASE}background.html`);
+  const background = [...h.sandboxes.values()][0].sandbox;
+  await assert.rejects(chrome.tabs.captureVisibleTab(1, { format: "jpeg" }), /no picture/);
+  h.scene.picture = "/9j/AAA";
+  assert.equal(await chrome.tabs.captureVisibleTab(1, { format: "jpeg" }), "data:image/jpeg;base64,/9j/AAA");
+  assert.equal(await chrome.tabs.captureVisibleTab(1, { format: "png" }), "data:image/png;base64,png:/9j/AAA");
+  assert.equal(background.__hdApp.hasAudio(), false);
+  h.scene.audio = "//uQ";
+  assert.equal(background.__hdApp.hasAudio(), true);
+  assert.equal(background.__hdApp.audio(), "//uQ");
 });

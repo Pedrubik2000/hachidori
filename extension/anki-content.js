@@ -63,6 +63,8 @@
       reasons: YOUTUBE_UNAVAILABLE },
     { field: "crunchyroll", recorder: "recordCrunchyrollLine", linked: "crunchyrollLinked", label: "Crunchyroll mining",
       reasons: CRUNCHYROLL_UNAVAILABLE },
+    { field: "app", recorder: "recordAppLine", linked: "appLinked", label: "App line audio",
+      reasons: { ...RECORDING_UNAVAILABLE, "no-line": "no line is playing in the app." } },
   ];
   const siteReason = (site, reason) => Object.hasOwn(site.reasons, reason) ? site.reasons[reason] : reason;
   const heldMedia = media => media && typeof media.filename === "string" && media.filename
@@ -334,6 +336,7 @@
     recordYouTubeLine = async () => { throw new Error("this page cannot replay YouTube lines."); },
     // Experimental Crunchyroll mining: the same for a Crunchyroll subtitle's cue.
     recordCrunchyrollLine = async () => { throw new Error("this page cannot replay Crunchyroll lines."); },
+    recordAppLine = async (cue, templateId, { audio }) => ({ audio: audio ? await send("hd_anki_app_audio", { templateId }) : null }),
     // Experimental Netflix mining: takes a Netflix subtitle note's screenshot
     // through `capture(crop)` with what Netflix draws over its video hidden,
     // `crop` being where the video's picture is (netflix-content.js).
@@ -562,7 +565,7 @@
         return { ...request, captureUnavailable: [...(request.captureUnavailable ?? []), "screenshot"] };
       }
     }
-    const recorders = { recordNetflixLine, recordYouTubeLine, recordCrunchyrollLine };
+    const recorders = { recordNetflixLine, recordYouTubeLine, recordCrunchyrollLine, recordAppLine };
     // Netflix and YouTube mining: the hovered subtitle line's
     // audio and, when a {gif} field needs it, a looping GIF. The page records
     // the line, with the reader concealed while it captures the tab. Like the

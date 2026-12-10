@@ -51,6 +51,8 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     private var nextPost = 0
     private val posts = HashMap<Int, Pair<Int, () -> Unit>>()
     @Volatile var appAnki: ((JSONObject) -> JSONObject)? = null
+    @Volatile var scenePicture: (() -> ByteArray?)? = null
+    @Volatile var sceneAudio: (() -> ByteArray?)? = null
     private val ankiWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
 
     internal fun presetAnki(template: JSONObject): Boolean = locked {
@@ -465,5 +467,25 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             if (trusted) log("download ignored ${json.take(120)}")
             return 0
         }
+
+        private fun withoutId3(bytes: ByteArray): ByteArray {
+            if (bytes.size < 10 || bytes[0] != 'I'.code.toByte() || bytes[1] != 'D'.code.toByte() || bytes[2] != '3'.code.toByte()) return bytes
+            val size = (6..9).fold(0) { n, i -> (n shl 7) or (bytes[i].toInt() and 0x7f) } + 10 + (if (bytes[5].toInt() and 0x10 != 0) 10 else 0)
+            return if (size < bytes.size) bytes.copyOfRange(size, bytes.size) else bytes
+        }
+
+        private fun scene(from: Int, hook: (() -> ByteArray?)?, png: Boolean = false): String {
+            if (!trusted || hook == null || locked { own(from) } == null) return ""
+            var bytes = runCatching { hook() }.onFailure { log("scene hook: ${it.message}") }.getOrNull() ?: return ""
+            if (png) bytes = java.io.ByteArrayOutputStream().also { out ->
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out) ?: return ""
+            }.toByteArray()
+            return android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        }
+
+        @JavascriptInterface fun scenePicture(from: Int, png: Boolean) = scene(from, this@Hub.scenePicture, png)
+        @JavascriptInterface fun sceneAudio(from: Int) = scene(from, { this@Hub.sceneAudio?.invoke()?.let(::withoutId3) })
+        @JavascriptInterface fun hasScenePicture() = trusted && this@Hub.scenePicture != null
+        @JavascriptInterface fun hasSceneAudio() = trusted && this@Hub.sceneAudio != null
     }
 }

@@ -327,6 +327,7 @@ export function createAnkiWorkerService({
         netflixMining: options.experimental.netflixMining === true,
         youtubeMining: options.youtubeMining === true,
         crunchyrollMining: options.experimental.crunchyrollMining === true,
+        appLineAudio: globalThis.__hdApp?.hasAudio?.() === true,
         // And for the profile's language, which decides how the note is written.
         ...(profile === null ? {} : { profile }),
         // Word highlighting's note types (#700), so a confirmed write also

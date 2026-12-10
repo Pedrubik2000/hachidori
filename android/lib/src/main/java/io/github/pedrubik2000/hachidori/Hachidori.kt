@@ -62,6 +62,12 @@ class Hachidori private constructor(context: Context) {
     var appAnki: ((JSONObject) -> JSONObject)? = null
         set(value) { field = value; routeAnki() }
 
+    var scenePicture: (() -> ByteArray?)? = null
+        set(value) { field = value; hub?.scenePicture = value }
+
+    var sceneAudio: (() -> ByteArray?)? = null
+        set(value) { field = value; hub?.sceneAudio = value }
+
     var ankiTarget: AnkiTarget
         get() = if (prefs.getString("ankiTarget", null) == "app") AnkiTarget.APP else AnkiTarget.ANKICONNECT
         set(value) { prefs.edit().putString("ankiTarget", if (value == AnkiTarget.APP) "app" else "ankiconnect").apply(); routeAnki() }
@@ -103,6 +109,8 @@ class Hachidori private constructor(context: Context) {
         return Hub(app, dir, store, ::open).also {
             hub = it
             routeAnki()
+            it.scenePicture = scenePicture
+            it.sceneAudio = sceneAudio
             it.onPopupHidden = ::hideOverlay
             it.onPopupShown = { setPopupVisible(true) }
             it.onPopupGone = { setPopupVisible(false) }

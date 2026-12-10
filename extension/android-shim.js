@@ -211,7 +211,6 @@
   const getURL = path => base + String(path).replace(/^\//, "");
   const openUrl = (...a) => call(a, async o => { N.openUrl(o.url ?? ""); return { id: 0, url: o.url }; });
   const ok = value => (...a) => call(a, async () => value);
-  const no = message => (...a) => call(a, async () => { throw new Error(message); });
   const openTabs = () => JSON.parse(N.tabs()).map(t => ({ id: t.id, windowId: 1, active: true, url: t.url }));
   const startup = event();
   const runtime = {
@@ -263,7 +262,12 @@
         if (!found) throw new Error(`No tab with id: ${t}.`);
         return found;
       }),
-      captureVisibleTab: no("not supported"),
+      captureVisibleTab: (...a) => call(a, async (w, o = w) => {
+        const png = o?.format === "png";
+        const picture = N.scenePicture(id, png);
+        if (!picture) throw new Error("This app gives no picture to capture.");
+        return `data:image/${png ? "png" : "jpeg"};base64,${picture}`;
+      }),
       getCurrent: (...a) => call(a, async () => tabId >= 0 ? tab() : undefined),
       getZoom: ok(1),
     },
@@ -289,9 +293,11 @@
   globalThis.chrome = api;
   globalThis.browser = api;
 
+  globalThis.__hdApp = { hasPicture: () => N.hasScenePicture?.() === true };
   if (href === getURL("background.html")) {
     globalThis.WebSocket = NativeWebSocket;
     globalThis.fetch = nativeFetch;
+    Object.assign(globalThis.__hdApp, { hasAudio: () => N.hasSceneAudio(), audio: () => N.sceneAudio(id) });
     addEventListener("load", () => setTimeout(() => fire(startup), 0));
   }
 })();

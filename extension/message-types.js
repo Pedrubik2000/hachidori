@@ -11,6 +11,7 @@
   "use strict";
 
   const MESSAGE_TYPES = [
+    "hd_anki_app_audio",
     "hd_anki_audio",
     "hd_anki_browse",
     "hd_anki_discover",

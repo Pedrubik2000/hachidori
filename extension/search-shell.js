@@ -34,7 +34,7 @@ export const READER_REQUESTS = new Map(Object.entries({
   "hoshidicts-worker": ["hd_options_write", "hd_open_external", "hd_lookup_stats_read", "hd_lookup_stats_record",
     "hd_word_status_override", "hd_language_selection_write", "hd_open_settings"],
   "hachidori-anki": ["hd_anki_status", "hd_anki_view", "hd_anki_preflight", "hd_anki_preflight_batch", "hd_anki_submit",
-    "hd_anki_browse", "hd_anki_screenshot", "hd_anki_screenshot_discard", "hd_anki_maturity", "hd_anki_word_status"],
+    "hd_anki_browse", "hd_anki_screenshot", "hd_anki_screenshot_discard", "hd_anki_maturity", "hd_anki_word_status", "hd_anki_app_audio"],
   "hachidori-audio": ["hd_audio_play", "hd_audio_candidates", "hd_audio_stop"],
   "hachidori-page-zoom": ["hd_page_zoom"],
 }).map(([target, types]) => [target, new Set(types)]));

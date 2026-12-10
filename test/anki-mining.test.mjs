@@ -1007,3 +1007,13 @@ test("a YouTube request is routed like a Netflix one, by YouTube mining's switch
   // YouTube's switch does not make a Netflix request one.
   assert.equal(Object.hasOwn(await f.preflight({ netflix: NETFLIX_CUE }), "sentenceAudio"), false);
 });
+
+test("an Android app request gets {sentence-audio} only while the app gives line audio", async () => {
+  const f = netflixMining({ model: "Basic", fields: ["Front", "Back"], netflixMining: false, fieldTemplates: {
+    Front: { value: "{expression}", overwriteMode: "overwrite" },
+    Back: { value: "{sentence-audio}", overwriteMode: "overwrite" } } });
+  assert.equal(Object.hasOwn(await f.preflight({ app: { cue: {} } }), "sentenceAudio"), false);
+  f.change({ appLineAudio: true });
+  assert.equal((await f.preflight({ app: { cue: {} } })).sentenceAudio, true);
+  assert.equal(Object.hasOwn(await f.preflight({}), "sentenceAudio"), false);
+});

@@ -136,7 +136,8 @@ async function reconcileAnkiIndex() {
 const ANKI_METHODS = { hd_anki_status: "status", hd_anki_view: "view", hd_anki_preflight: "preflight",
   hd_anki_preflight_batch: "preflightMany", hd_anki_submit: "submit",
   hd_anki_browse: "browse", hd_anki_screenshot: "screenshot", hd_anki_screenshot_discard: "discardScreenshot",
-  hd_anki_maturity: "maturity", hd_anki_word_status: "wordStatus" };
+  hd_anki_maturity: "maturity", hd_anki_word_status: "wordStatus", hd_anki_app_audio: "sentenceAudio" };
+const APP_LINE_AUDIO = { enabled: () => globalThis.__hdApp?.hasAudio?.() === true, label: "The app's line audio" };
 
 // Chrome rate-limits viewport captures, so a second mining action in the same
 // second waits once rather than losing its screenshot.
@@ -492,6 +493,10 @@ function answerAnkiRequest(message, sender, linkedClient = false) {
     if (message.type === "hd_anki_screenshot") {
       return service.screenshot(options => captureSenderViewport(sender, options, message.videoFrame === true,
         cropOf(message.crop)), message.templateId);
+    }
+    if (message.type === "hd_anki_app_audio") {
+      const data = globalThis.__hdApp?.audio?.() ?? "";
+      return data ? service.sentenceAudio(data, message.templateId, APP_LINE_AUDIO) : { unavailable: "no-line" };
     }
     if (linkedClient && message.type === "hd_anki_status") {
       const status = singleProfileStatus(message, await service.status(message.templateId));

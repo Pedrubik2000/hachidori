@@ -29,6 +29,8 @@ host build and needs `com.squareup.okhttp3:okhttp` and `androidx.webkit:webkit`,
     hachidori.onPopupShown / onPopupHidden
     hachidori.appAnki = { request -> reply }                   // AnkiConnect request JSON in, {result, error} out
     hachidori.ankiTarget = AnkiTarget.APP                      // or ANKICONNECT (default); persisted per device
+    hachidori.scenePicture = { jpegBytesOrNull }               // what the user sees now: {screenshot}
+    hachidori.sceneAudio = { mp3OrOggOpusBytesOrNull }         // the line being watched: {sentence-audio}
     hachidori.presetAnki(deck, model, mapOf("Word" to "{expression}"))  // replaces the Anki templates; see Mining
     hachidori.openSettings(activity)                           // SettingsActivity, in this library
     hachidori.detach(activity)                                 // in onDestroy; hachidori.flush() in onPause
@@ -58,6 +60,14 @@ only POSTs to port 8765, `guiBrowse` (the popup's View button) included: the app
 background service Android stops from opening screens: the library opens `anki://x-callback-url/browser` itself, in
 kuma3 when it is installed, else in whichever app handles the link. While Hachidori is linked to a computer, the
 device's own `dictionaries.json` is never written: the computer's list is kept only in storage.
+
+The note's picture and line audio come from the app. `scenePicture` returns a JPEG of what the user sees (the video
+frame, the manga page) and stands in for the browser's tab capture, so `{screenshot}` follows the template's
+"Capture screenshot" switch as on a computer (AVIF screenshots included). `sceneAudio` returns the current line as MP3
+or Ogg Opus (other formats are refused); while it is set, every popup note fills `{sentence-audio}` with it, as a
+YouTube caption does on a computer. Both are called on the WebView's JavaBridge thread, never the main thread, only
+when a note is added; return null when there is nothing, and the note goes in with a warning. They work with either
+`ankiTarget`. `{gif}` is not recorded and falls back to the screenshot.
 
 ## Dictionaries: DictionaryBackend
 

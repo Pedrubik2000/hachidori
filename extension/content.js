@@ -2813,6 +2813,7 @@
         // and for the root lookup the whole cue as its sentence.
         ...(videoMiningEnabled() ? VIDEO_SITE.api().miningFields(rootLevel.activeCandidate?.videoObservation,
           level === rootLevel ? candidate : null) : {}),
+        ...(globalThis.__hdShim === true ? { app: { cue: {} } } : {}),
       };
     } });
     // Only Default's stylesheet styles Mark as known and Ignore; elsewhere
