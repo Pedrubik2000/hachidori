@@ -33,6 +33,7 @@ import java.io.FileInputStream
 private const val CONTENT_HOST = "appassets.androidplatform.net"
 private const val TRIM_DELAY_MS = 2000L
 private const val TRIM_GAP_MS = 60_000L
+private const val RELOAD_GAP_MS = 30_000L
 
 enum class AnkiTarget { APP, ANKICONNECT }
 
@@ -100,13 +101,23 @@ class Hachidori private constructor(context: Context) {
         main.postDelayed(trim, maxOf(TRIM_DELAY_MS, lastTrim + TRIM_GAP_MS - System.currentTimeMillis()))
     }
 
+    private var lastReload = -RELOAD_GAP_MS
+
     internal fun hub(): Hub? {
         hub?.let { return it }
         val store = backend ?: return null
         val dir = extensions.current() ?: return null
         extensionDir = dir
         engine = EngineHost(store)
-        (store as? RemoteBackend)?.onReconnect = { main.post { background?.reload() } }
+        (store as? RemoteBackend)?.onReconnect = {
+            main.post {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastReload >= RELOAD_GAP_MS) {
+                    lastReload = now
+                    background?.reload()
+                }
+            }
+        }
         return Hub(app, dir, store, ::open).also {
             hub = it
             routeAnki()
