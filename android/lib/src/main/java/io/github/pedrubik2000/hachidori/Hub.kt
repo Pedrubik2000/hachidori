@@ -495,6 +495,10 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             }
             k
         }
+        @JavascriptInterface fun scenePicture(from: Int, png: Boolean) =
+            if (!trusted || locked { own(from) } == null) "" else sceneBytes(this@Hub.scenePicture, png)
+        @JavascriptInterface fun sceneAudio(from: Int) =
+            if (!trusted || locked { own(from) } == null) "" else sceneBytes(this@Hub.sceneAudio?.let { hook -> { hook()?.let(::withoutId3) } }, false)
         @JavascriptInterface fun hasScenePicture() = trusted && this@Hub.scenePicture != null
         @JavascriptInterface fun hasSceneAudio() = trusted && this@Hub.sceneAudio != null
     }
