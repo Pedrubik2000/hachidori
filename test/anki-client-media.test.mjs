@@ -43,3 +43,13 @@ test("linked screenshots and speech retain their size limits", () => {
   const media = { speech: { ...speechPlan, filename: SPEECH, byteLength: bytes.byteLength, data: bytes.toString("base64") } };
   assert.throws(() => validateLinkedAnkiClientMedia(speech, media), /browser-speech.*size limit/u);
 });
+
+test("a linked request's line audio is carried only when the request names it", () => {
+  const filename = "hachidori-sentence-audio-123e4567-e89b-42d3-a456-426614174000.mp3";
+  const request = { sentenceAudio: { token: "t1", filename } };
+  const sentenceAudio = { token: "t1", filename, data: "//uQxAAA" };
+  assert.deepEqual(validateLinkedAnkiClientMedia(request, { sentenceAudio }), { sentenceAudio });
+  assert.throws(() => validateLinkedAnkiClientMedia(request, {}), /missing media/u);
+  assert.throws(() => validateLinkedAnkiClientMedia({}, { sentenceAudio }), /missing media/u);
+  assert.throws(() => validateLinkedAnkiClientMedia(request, { sentenceAudio: { ...sentenceAudio, token: "t2" } }), /line audio/u);
+});

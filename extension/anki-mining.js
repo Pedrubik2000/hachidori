@@ -30,7 +30,7 @@ function nativeDecision(prepared, checked) {
 // features → Netflix mining, Anki → Video mining → YouTube mining) is on.
 const VIDEO_REQUESTS = [["netflix", "netflixMining"], ["youtube", "youtubeMining"], ["crunchyroll", "crunchyrollMining"],
   ["app", "appLineAudio"]];
-const videoRequest = (config, request) => VIDEO_REQUESTS.some(([field, flag]) => config[flag] === true
+const videoRequest = (config, request) => VIDEO_REQUESTS.some(([field, flag]) => (config[flag] === true || (field === "app" && request?.app?.audio === true))
   && request?.[field] !== null && typeof request?.[field] === "object");
 
 // For a recognised note type, a Netflix or YouTube request fills its blank sentence-audio

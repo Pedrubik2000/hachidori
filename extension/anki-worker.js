@@ -578,12 +578,20 @@ export function createAnkiWorkerService({
       }
       value.screenshot = { token: screenshot.token, filename: screenshot.filename, data: screenshot.data };
     }
+    if (request?.sentenceAudio && !request.captureUnavailable?.includes("sentence-audio")) {
+      const audio = pendingMedia["sentence-audio"];
+      if (!audio || audio.token !== request.sentenceAudio.token || audio.filename !== request.sentenceAudio.filename) {
+        throw new Error("The line audio was replaced before it could be sent to the linked Hachidori.");
+      }
+      value.sentenceAudio = { token: audio.token, filename: audio.filename, data: audio.data };
+    }
     if (request?.clientSpeech) value.speech = await clientSpeech(request);
     return validateLinkedAnkiClientMedia(request, value);
   }
 
   async function settleClientMedia(request) {
     discardScreenshot(request?.screenshot);
+    if (pendingMedia["sentence-audio"]?.token === request?.sentenceAudio?.token) pendingMedia["sentence-audio"] = null;
     return { settled: true };
   }
 

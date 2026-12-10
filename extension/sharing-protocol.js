@@ -198,7 +198,7 @@ const MINING_REQUEST_FIELDS = [
   // A profile's notes follow each dictionary's direction and target language (docs/languages.md 12).
   "dictionaryDirections", "dictionaryTargetLanguages",
   "frequencyDictionaries", "configKey", "screenshot", "captureUnavailable",
-  "clientSpeech", "templateId", "buttonId", "allowDuplicate",
+  "clientSpeech", "templateId", "buttonId", "allowDuplicate", "app", "sentenceAudio",
 ];
 
 function selectedFields(value, fields) {

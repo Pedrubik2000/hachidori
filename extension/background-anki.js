@@ -322,7 +322,7 @@ async function handleAnkiRequest(message, sender) {
   return trackAnkiOperation(async () => {
     if (sharingLinked) {
       // The reading browser alone can capture or discard its viewport bytes.
-      if (["hd_anki_screenshot", "hd_anki_screenshot_discard"].includes(message.type)) {
+      if (["hd_anki_screenshot", "hd_anki_screenshot_discard", "hd_anki_app_audio"].includes(message.type)) {
         return answerAnkiRequest(message, sender);
       }
       // Mature-word evidence has always belonged to the host, including hosts
@@ -332,7 +332,7 @@ async function handleAnkiRequest(message, sender) {
       if (message.type === "hd_anki_submit") return submitToLinkedAnki(message);
       if (message.type === "hd_anki_preflight_batch") return linkedPreflightBatch(message);
       if (["hd_anki_status", "hd_anki_view", "hd_anki_preflight", "hd_anki_browse"].includes(message.type)) {
-        return forwardLinkedAnki(message);
+        return forwardLinkedAnki(message.type === "hd_anki_preflight" ? { ...message, request: withAppAudio(message.request) } : message);
       }
     }
     return answerAnkiRequest(message, sender);
@@ -371,7 +371,11 @@ async function forwardLinkedAnki(message) {
 // forwards a popup batch to its host as single preflights, sent together and
 // told apart by their sharing frames, and a host without batches keeps
 // answering. Each entry becomes what the reader made of that single reply.
+const withAppAudio = request => request?.app && globalThis.__hdApp?.hasAudio?.() === true
+  ? { ...request, app: { ...request.app, audio: true } } : request;
+
 async function linkedPreflight(message, request) {
+  request = withAppAudio(request);
   const single = { target: message.target, type: "hd_anki_preflight", requestId: message.requestId, request,
     // The batch names its profile; each single preflight names it too.
     ...(message.profileId === undefined ? {} : { profileId: message.profileId }) };
@@ -401,6 +405,7 @@ async function sendAnkiRequest(target, fields) {
 }
 
 async function submitToLinkedAnki(message) { // NOSONAR: moved verbatim (#533)
+  message = { ...message, request: withAppAudio(message.request) };
   const local = getAnkiMining();
   let clientMedia;
   try {

@@ -5,7 +5,8 @@ export const MAX_LINKED_SCREENSHOT_BYTES = 6 * 1024 * 1024;
 export const MAX_LINKED_SPEECH_BYTES = MAX_WAV_BYTES;
 const SCREENSHOT_FILENAME = /^hachidori-screenshot-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.jpg$/u;
 const SPEECH_FILENAME = /^hachidori_[0-9a-f]{64}\.wav$/u;
-const CLIENT_MEDIA_FIELDS = new Set(["screenshot", "speech"]);
+const CLIENT_MEDIA_FIELDS = new Set(["screenshot", "speech", "sentenceAudio"]);
+const SENTENCE_AUDIO_FILENAME = /^hachidori-sentence-audio-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(mp3|opus)$/u;
 const SCREENSHOT_FIELDS = new Set(["token", "filename", "data"]);
 const SPEECH_PLAN_FIELDS = new Set(["sourceId", "sourceKey", "expression", "reading"]);
 const SPEECH_FIELDS = new Set([...SPEECH_PLAN_FIELDS, "filename", "byteLength", "data"]);
@@ -42,6 +43,21 @@ function validateScreenshot(request, value) {
       || byteLength === null || !value.data.startsWith("/9j/")
       || byteLength > MAX_LINKED_SCREENSHOT_BYTES) {
     throw new Error("The linked screenshot payload is invalid, stale, or exceeds its size limit.");
+  }
+  return { token: value.token, filename: value.filename, data: value.data };
+}
+
+function validateSentenceAudio(request, value) {
+  exactFields(value, SCREENSHOT_FIELDS, "line audio");
+  const expected = request?.sentenceAudio;
+  const byteLength = decodedBase64Length(value.data);
+  if (!record(expected) || unavailable(request, "sentence-audio")
+      || typeof value.token !== "string" || value.token === "" || value.token.length > 256
+      || value.token !== expected.token || value.filename !== expected.filename
+      || !SENTENCE_AUDIO_FILENAME.test(value.filename)
+      || byteLength === null || byteLength > MAX_LINKED_SCREENSHOT_BYTES
+      || !(/^\/[+/]/u.test(value.data) || (value.data.startsWith("T2dnUw") && atob(value.data.slice(0, 88)).includes("OpusHead")))) {
+    throw new Error("The linked line audio payload is invalid, stale, or exceeds its size limit.");
   }
   return { token: value.token, filename: value.filename, data: value.data };
 }
@@ -86,12 +102,15 @@ export function validateLinkedAnkiClientMedia(request, value) {
   exactFields(value, CLIENT_MEDIA_FIELDS, "client-media envelope");
   const expectsScreenshot = record(request?.screenshot) && !unavailable(request, "screenshot");
   const expectsSpeech = record(request?.clientSpeech);
+  const expectsAudio = record(request?.sentenceAudio) && !unavailable(request, "sentence-audio");
   if (expectsScreenshot !== (value.screenshot !== undefined)
-      || expectsSpeech !== (value.speech !== undefined)) {
+      || expectsSpeech !== (value.speech !== undefined)
+      || expectsAudio !== (value.sentenceAudio !== undefined)) {
     throw new Error("The linked client-media envelope is missing media for this mining request.");
   }
   return {
     ...(value.screenshot === undefined ? {} : { screenshot: validateScreenshot(request, value.screenshot) }),
     ...(value.speech === undefined ? {} : { speech: validateSpeech(request, value.speech) }),
+    ...(value.sentenceAudio === undefined ? {} : { sentenceAudio: validateSentenceAudio(request, value.sentenceAudio) }),
   };
 }
