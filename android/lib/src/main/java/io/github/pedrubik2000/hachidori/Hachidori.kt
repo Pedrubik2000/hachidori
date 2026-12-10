@@ -106,6 +106,7 @@ class Hachidori private constructor(context: Context) {
         val dir = extensions.current() ?: return null
         extensionDir = dir
         engine = EngineHost(store)
+        (store as? RemoteBackend)?.onReconnect = { main.post { background?.reload() } }
         return Hub(app, dir, store, ::open).also {
             hub = it
             routeAnki()

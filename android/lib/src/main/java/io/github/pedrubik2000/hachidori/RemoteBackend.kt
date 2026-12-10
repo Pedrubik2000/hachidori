@@ -23,6 +23,7 @@ class RemoteBackend(private val context: Context, private val authority: String)
     private val base = Uri.parse("content://$authority")
     private val pool = Executors.newCachedThreadPool { Thread(it, "hachidori-remote").apply { isDaemon = true } }
     private var client: ContentProviderClient? = null
+    @Volatile internal var onReconnect: (() -> Unit)? = null
 
     @Synchronized private fun connection(): ContentProviderClient =
         client ?: context.contentResolver.acquireUnstableContentProviderClient(base)?.also { client = it } ?: throw IOException("store provider $authority not found")
@@ -41,6 +42,7 @@ class RemoteBackend(private val context: Context, private val authority: String)
             } catch (e: ExecutionException) {
                 if (e.cause !is DeadObjectException) throw IOException("store provider $authority failed: ${e.cause}", e.cause)
                 reset()
+                onReconnect?.invoke()
             } catch (e: TimeoutException) {
                 reset()
                 throw IOException("store provider $authority did not answer in $seconds s")
