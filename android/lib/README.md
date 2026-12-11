@@ -83,7 +83,7 @@ when a note is added; return null when there is nothing, and the note goes in wi
   native library. Archives travel as ParcelFileDescriptors, never inside Bundles.
 - `HubBackend(post, cacheDir)`: the store of a computer, through the owner app's KumaHub link. `post(path, body)`
   sends a signed POST to the PC hub (`/hd/call`, `/hd/stream`) and returns the open connection; check the hub's
-  `X-Sig` there. The PC runs `android/pc` (`PcStore(dir, dll).serve()`, loopback port 8772) and the hub
+  `X-Sig` there and allow a 600 s read timeout (imports and index builds on the computer are long). The PC runs `android/pc` (`PcStore(dir, dll).serve()`, loopback port 8772) and the hub
   `relayHachidori()`. Reads only for files: imports and archive writes happen on the computer. One engine on the
   computer for every linked device: they share its dictionaries and order.
 - Owner side: declare an exported provider that extends `HachidoriStoreProvider` (override `createBackend` to

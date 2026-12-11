@@ -78,19 +78,15 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         val report = JSONObject(synchronized(NativeEngine) {
             NativeEngine.call("hdw_import", arrayOf(zip.canonicalPath, dicts.dir.canonicalPath, "0").map { it.toByteArray(Charsets.UTF_8) }.toTypedArray())
         })
-        if (report.optBoolean("success")) synchronized(DictionaryListLock) {
+        if (report.optBoolean("success")) {
             val folder = folderName(report.getString("title"))
             val index = runCatching { JSONObject(File(File(dicts.dir, folder), "index.json").readText(Charsets.UTF_8)) }.getOrNull()
-            val state = dicts.state(null) ?: JSONObject().put("dictionaries", JSONArray())
-            val rows = state.getJSONArray("dictionaries")
-            if ((0 until rows.length()).none { rows.getJSONObject(it).optString("path") == ROOT + folder }) {
-                rows.put(JSONObject().put("path", ROOT + folder).put("title", report.getString("title")).put("enabled", true)
-                    .put("language", index?.optString("sourceLanguage")?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
-                    .put("revision", index?.optString("revision").orEmpty()).put("termCount", report.optLong("termCount"))
-                    .put("frequencyCount", report.optLong("frequencyCount")).put("pitchCount", report.optLong("pitchCount"))
-                    .put("kanjiCount", report.optLong("kanjiCount")))
-                dicts.apply(state)
-            }
+            dicts.add(JSONObject().put("folder", folder).put("title", report.getString("title"))
+                .put("lang", index?.optString("sourceLanguage")?.takeIf { it.isNotBlank() } ?: "ja").put("group", "")
+                .put("revision", index?.optString("revision").orEmpty()).put("terms", report.optLong("termCount"))
+                .put("freq", report.optLong("frequencyCount")).put("pitch", report.optLong("pitchCount"))
+                .put("kanji", report.optLong("kanjiCount")).put("updatable", index?.optBoolean("isUpdatable") ?: false)
+                .put("enabled", true))
         }
         return report
     }
@@ -174,7 +170,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             x.responseBody.use { it.write(bytes) }
         }
         fun foreign(x: HttpExchange) = x.requestHeaders.containsKey("Origin") ||
-            x.requestHeaders.getFirst("Host")?.substringBeforeLast(':') !in setOf("127.0.0.1", "localhost", "[::1]")
+            x.requestHeaders.getFirst("Host")?.let { h -> if (h.startsWith("[")) h.substringBefore(']') + "]" else h.substringBefore(':') } !in setOf("127.0.0.1", "localhost", "[::1]")
         createContext("/hd/call") { x ->
             x.use {
                 if (foreign(x)) return@use reply(x, 403, ByteArray(0))

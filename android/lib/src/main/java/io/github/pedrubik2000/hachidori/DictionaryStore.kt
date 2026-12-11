@@ -150,6 +150,11 @@ internal class DictionaryStore(val dir: File) {
         return out.put("dictionaries", JSONArray(next)).put("revision", out.optLong("revision", -1) + 1)
     }
 
+    fun add(entry: JSONObject): Boolean = synchronized(DictionaryListLock) {
+        val list = load()
+        list.any { it.getString("folder") == entry.getString("folder") } || save(list + entry)
+    }
+
     fun clearVisible(): Boolean = synchronized(DictionaryListLock) { clearVisibleLocked() }
 
     private fun clearVisibleLocked(): Boolean {

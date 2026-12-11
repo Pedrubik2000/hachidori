@@ -20,8 +20,11 @@ class PcStoreTest {
     @Test fun importsLooksUpAndServesOverLoopback() {
         if (!dll.isFile || !zip.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIP"); return }
         val dir = Files.createTempDirectory("hdpc").toFile()
+        File(dir, "dicts").mkdirs()
+        File(dir, "dicts/dictionaries.json").writeText("[{\"folder\":\"half\",\"title\":\"half\"}]")
         val store = PcStore(File(dir, "dicts"), dll)
         assertTrue(store.importZip(zip).getBoolean("success"))
+        assertTrue("\"half\"" in File(dir, "dicts/dictionaries.json").readText())
         val rows = store.state(null)!!.getJSONArray("dictionaries")
         assertEquals(1, rows.length())
         val path = rows.getJSONObject(0).getString("path")
