@@ -12,7 +12,9 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
 
-class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteFile.parentFile, "hdw-stage")) {
+class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteFile.parentFile, "hdw-stage"), private val languages: File? = null) {
+    private var loaded: String? = null
+
     private val dicts = DictionaryStore(dir.absoluteFile)
     private val root = dicts.dir.canonicalFile.toPath()
 
@@ -72,12 +74,15 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         val a = JSONArray(args).let { j -> Array(j.length()) { j.getString(it) } }
         if (!resolved(fn, a)) return if (fn == "hdw_import") IMPORT_REFUSED else ""
         return synchronized(NativeEngine) {
+            if (fn in SESSION) loaded = null
             val r = NativeEngine.call(fn, Array(a.size) { a[it].toByteArray(Charsets.UTF_8) })
             if (fn == "hdw_media_data") binary(NativeEngine.media()) else r
         }
     }
 
-    fun importZip(zip: File): JSONObject {
+    fun importZip(zip: File): JSONObject = synchronized(NativeEngine) { loaded = null; importZipLocked(zip) }
+
+    private fun importZipLocked(zip: File): JSONObject {
         val report = JSONObject(synchronized(NativeEngine) {
             NativeEngine.call("hdw_import", arrayOf(zip.canonicalPath, dicts.dir.canonicalPath, "0").map { it.toByteArray(Charsets.UTF_8) }.toTypedArray())
         })
@@ -156,9 +161,69 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         }
     }
 
+    private fun folderOf(name: String): String = name.removePrefix(ROOT).trim('/').also {
+        require(it.isNotEmpty() && it != "." && it != ".." && it.none { c -> c == '/' || c == '\\' || c == '\u0000' }) { "bad folder" }
+    }
+
+    private fun engineCall(fn: String, vararg a: String): String = NativeEngine.call(fn, Array(a.size) { a[it].toByteArray(Charsets.UTF_8) })
+
+    private fun loadAll(): List<JSONObject> {
+        val list = dicts.entries().filter { File(dicts.dir, it.getString("folder")).isDirectory }
+        val sig = list.joinToString("|") { it.getString("folder") + ":" + it.optLong("terms") + ":" + it.optString("revision") }
+        if (sig != loaded) {
+            engineCall("hdw_reset")
+            engineCall("hdw_init_storage", "0")
+            for (e in list) {
+                val path = File(dicts.dir, e.getString("folder")).canonicalPath
+                listOf("terms", "freq", "pitch", "kanji").forEachIndexed { kind, k -> if (e.optLong(k) > 0) engineCall("hdw_add_dict", path, "$kind", "0", "0") }
+            }
+            languages?.listFiles()?.filter { File(it, "language.json").isFile }?.forEach { d ->
+                engineCall("hdw_language_load", File(d, "language.json").readText(), File(d, "transforms.json").takeIf { it.isFile }?.readText().orEmpty())
+            }
+            loaded = sig
+        }
+        return list
+    }
+
+    fun lookup(m: JSONObject): String = synchronized(NativeEngine) {
+        loadAll()
+        val wanted = m.optJSONArray("dictionaries")?.let { a -> (0 until a.length()).map { File(dicts.dir, folderOf(a.getString(it))).canonicalPath } }
+        val options = JSONObject().put("language", m.optString("language", "ja")).apply { wanted?.let { put("dictionaries", JSONArray(it)) } }
+        engineCall("hdw_lookup", m.getString("text"), "${m.optInt("maxResults", 16)}", "${m.optInt("scanLength", 16)}", options.toString())
+    }
+
+    fun styles(): String = synchronized(NativeEngine) { loadAll(); engineCall("hdw_styles") }
+
+    fun remove(folder: String): Boolean {
+        val f = folderOf(folder)
+        val ok = dicts.edit { list -> list.removeIf { it.getString("folder") == f } }
+        synchronized(NativeEngine) { loaded = null; File(dicts.dir, f).takeIf { it.canonicalFile.parentFile == dicts.dir.canonicalFile }?.deleteRecursively() }
+        return ok
+    }
+
+    fun setEnabled(folder: String, on: Boolean): Boolean = folderOf(folder).let { f ->
+        dicts.edit { list -> list.firstOrNull { it.getString("folder") == f }?.put("enabled", on) != null }
+    }
+
+    fun setOrder(folders: List<String>): Boolean {
+        val order = folders.map(::folderOf)
+        return dicts.edit { list ->
+            val byFolder = list.associateBy { it.getString("folder") }
+            val sorted = order.mapNotNull { byFolder[it] } + list.filter { it.getString("folder") !in order }
+            list.clear(); list.addAll(sorted); true
+        }
+    }
+
     fun answer(body: String): String {
         val m = JSONObject(body)
         return when (m.getString("m")) {
+            "lookup" -> lookup(m)
+            "styles" -> styles()
+            "import" -> importZip(File(m.getString("path"))).let { r -> r.put("folder", if (r.optBoolean("success")) folderName(r.getString("title")) else JSONObject.NULL) }.toString()
+            "remove" -> remove(m.getString("folder")).toString()
+            "setEnabled" -> setEnabled(m.getString("folder"), m.getBoolean("on")).toString()
+            "setOrder" -> setOrder(m.getJSONArray("folders").let { a -> List(a.length()) { a.getString(it) } }).toString()
+            "list" -> JSONArray(dicts.entries()).toString()
             "call" -> call(m.getString("fn"), m.getString("a"))
             "fs" -> fs(m.getString("op"), m.optString("a"), m.optString("b"), m.optString("c"))
             "state" -> state(m.optString("s").takeIf { it.isNotEmpty() }?.let(::JSONObject))?.toString().orEmpty()
@@ -199,6 +264,9 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
 
     companion object {
         const val PC_PORT = 8772
+        private val SESSION = setOf("hdw_reset", "hdw_init_storage", "hdw_add_dict", "hdw_remove_dict", "hdw_set_dict_order", "hdw_import", "hdw_language_load")
+
+        fun defaultDir(): File = File(System.getenv("APPDATA")?.takeIf { it.isNotBlank() } ?: System.getProperty("user.home"), "kumapie/dictionaries")
         private const val IMPORT_REFUSED = """{"success":false,"title":"","termCount":0,"metaCount":0,"frequencyCount":0,"pitchCount":0,"kanjiCount":0,"mediaCount":0,"skippedRecordCount":0,"unresolvedRedirectCount":0,"missingResourceCount":0,"unreadableResourceCount":0,"error":"path refused"}"""
     }
 }

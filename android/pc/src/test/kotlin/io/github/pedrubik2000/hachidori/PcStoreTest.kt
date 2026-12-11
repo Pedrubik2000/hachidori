@@ -29,6 +29,25 @@ class PcStoreTest {
         assertTrue(JSONObject(store.c("hdw_lookup", "食べた", "4", "16", "{\"language\":\"ja\"}")).getJSONArray("results").length() > 0)
     }
 
+    @Test fun twoClientsLookUpWithTheirOwnProfileAndEditTheListOneStepAtATime() {
+        val jp = File(System.getProperty("hachidori.zipjp").orEmpty())
+        if (!dll.isFile || !jp.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIPJP"); return }
+        val store = PcStore(File(Files.createTempDirectory("hdlist").toFile(), "dicts"), dll, languages = File("../../extension/vendor/languages"))
+        val folder = JSONObject(store.answer(JSONObject().put("m", "import").put("path", jp.path).toString())).getString("folder")
+        fun look(vararg dicts: String) = JSONObject(store.answer(JSONObject().put("m", "lookup").put("text", "食べた").put("dictionaries", JSONArray(dicts.toList())).toString())).getJSONArray("results").length()
+        assertTrue(look(folder) > 0)
+        assertEquals(0, look())
+        store.c("hdw_reset")
+        assertTrue(look(folder) > 0, "a linked device resetting the engine does not break the next stateless lookup")
+        assertTrue(store.setEnabled(folder, false))
+        assertEquals(false, JSONArray(store.answer("{\"m\":\"list\"}")).getJSONObject(0).getBoolean("enabled"))
+        assertTrue(runCatching { store.remove("") }.isFailure)
+        assertTrue(runCatching { store.remove("../x") }.isFailure)
+        assertTrue(store.remove(folder))
+        assertEquals(0, JSONArray(store.answer("{\"m\":\"list\"}")).length())
+        assertEquals(0, look())
+    }
+
     @Test fun importsLooksUpAndServesOverLoopback() {
         if (!dll.isFile || !zip.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIP"); return }
         val dir = Files.createTempDirectory("hdpc").toFile()

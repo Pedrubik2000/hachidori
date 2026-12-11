@@ -156,6 +156,13 @@ internal class DictionaryStore(val dir: File) {
         list.any { it.getString("folder") == entry.getString("folder") } || save(list + entry)
     }
 
+    fun entries(): List<JSONObject> = synchronized(DictionaryListLock) { load() }
+
+    fun edit(change: (MutableList<JSONObject>) -> Boolean): Boolean = synchronized(DictionaryListLock) {
+        val list = load().toMutableList()
+        change(list) && save(list)
+    }
+
     fun clearVisible(): Boolean = synchronized(DictionaryListLock) { clearVisibleLocked() }
 
     private fun clearVisibleLocked(): Boolean {
