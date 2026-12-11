@@ -1,0 +1,50 @@
+package io.github.pedrubik2000.hachidori
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class PcStoreTest {
+    private val dll = File(System.getProperty("hachidori.dll").orEmpty())
+    private val zip = File(System.getProperty("hachidori.zip").orEmpty())
+    private val lang = File("../../extension/vendor/languages/ja")
+
+    private fun PcStore.c(fn: String, vararg a: String) = answer(JSONObject().put("m", "call").put("fn", fn).put("a", JSONArray(a.toList()).toString()).toString())
+
+    @Test fun importsLooksUpAndServesOverLoopback() {
+        if (!dll.isFile || !zip.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIP"); return }
+        val dir = Files.createTempDirectory("hdpc").toFile()
+        val store = PcStore(File(dir, "dicts"), dll)
+        assertTrue(store.importZip(zip).getBoolean("success"))
+        val rows = store.state(null)!!.getJSONArray("dictionaries")
+        assertEquals(1, rows.length())
+        val path = rows.getJSONObject(0).getString("path")
+        assertEquals("1", store.c("hdw_init_storage", "0"))
+        assertEquals("1", store.c("hdw_add_dict", path, "0", "0", "0"))
+        assertEquals("1", store.c("hdw_language_load", File(lang, "language.json").readText(), File(lang, "transforms.json").readText()))
+        val hit = JSONObject(store.c("hdw_lookup", "食べさせられなかった", "16", "16", "{\"language\":\"ja\"}"))
+        assertEquals("食べる", hit.getJSONArray("results").getJSONObject(0).getString("deinflected"))
+        assertEquals("", store.c("hdw_add_dict", "/dicts/../../x", "0", "0", "0"))
+        assertEquals("err:EACCES", store.fs("stat", "/dicts/../../x", "", ""))
+        assertTrue(LIST_FILE !in store.fs("readdir", "/dicts", "", "", ).removePrefix("ok:"))
+        val http = store.serve(0)
+        try {
+            val u = URL("http://127.0.0.1:${http.address.port}/hd/call").openConnection() as HttpURLConnection
+            u.requestMethod = "POST"; u.doOutput = true
+            u.outputStream.use { it.write(JSONObject().put("m", "call").put("fn", "hdw_lookup").put("a", JSONArray(listOf("食べる", "4", "16", "{\"language\":\"ja\"}")).toString()).toString().toByteArray()) }
+            assertEquals(200, u.responseCode)
+            assertTrue(JSONObject(u.inputStream.readBytes().toString(Charsets.UTF_8)).getJSONArray("results").length() > 0)
+            val s = URL("http://127.0.0.1:${http.address.port}/hd/stream").openConnection() as HttpURLConnection
+            s.requestMethod = "POST"; s.doOutput = true
+            s.outputStream.use { it.write("{\"path\":\"$path/index.json\"}".toByteArray()) }
+            assertEquals(200, s.responseCode)
+            assertTrue(JSONObject(s.inputStream.readBytes().toString(Charsets.UTF_8)).has("title"))
+        } finally { http.stop(0) }
+    }
+}
