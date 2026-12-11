@@ -20,4 +20,5 @@ tasks.test {
     jvmArgs("-Xss16m", "-Dsun.net.http.allowRestrictedHeaders=true")
     systemProperty("hachidori.dll", System.getenv("HACHIDORI_DLL") ?: "")
     systemProperty("hachidori.zip", System.getenv("HACHIDORI_ZIP") ?: "")
+    systemProperty("hachidori.zipjp", System.getenv("HACHIDORI_ZIPJP") ?: "")
 }

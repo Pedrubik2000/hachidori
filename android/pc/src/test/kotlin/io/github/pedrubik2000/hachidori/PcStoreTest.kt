@@ -17,6 +17,18 @@ class PcStoreTest {
 
     private fun PcStore.c(fn: String, vararg a: String) = answer(JSONObject().put("m", "call").put("fn", fn).put("a", JSONArray(a.toList()).toString()).toString())
 
+    @Test fun aJapaneseTitleImportsAndLooksUp() {
+        val jp = File(System.getProperty("hachidori.zipjp").orEmpty())
+        if (!dll.isFile || !jp.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIPJP"); return }
+        val store = PcStore(File(Files.createTempDirectory("hdjp").toFile(), "dicts"), dll)
+        assertTrue(store.importZip(jp).getBoolean("success"))
+        val rows = store.state(null)!!.getJSONArray("dictionaries")
+        assertEquals("大辞林テスト", rows.getJSONObject(0).getString("title"))
+        assertEquals("1", store.c("hdw_add_dict", rows.getJSONObject(0).getString("path"), "0", "0", "0"))
+        assertEquals("1", store.c("hdw_language_load", File(lang, "language.json").readText(), File(lang, "transforms.json").readText()))
+        assertTrue(JSONObject(store.c("hdw_lookup", "食べた", "4", "16", "{\"language\":\"ja\"}")).getJSONArray("results").length() > 0)
+    }
+
     @Test fun importsLooksUpAndServesOverLoopback() {
         if (!dll.isFile || !zip.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIP"); return }
         val dir = Files.createTempDirectory("hdpc").toFile()
