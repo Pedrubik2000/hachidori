@@ -44,6 +44,8 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         }
     }
 
+    private fun isRoot(p: String) = File(p).canonicalFile == dicts.dir.canonicalFile
+
     private fun path(p: String) = resolve(p)?.canonicalPath
 
     private fun binary(bytes: ByteArray, n: Int = bytes.size) = String(bytes, 0, n, Charsets.ISO_8859_1)
@@ -52,7 +54,8 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         fun at(i: Int): Boolean = path(a[i])?.also { a[i] = it } != null
         return when (fn) {
             "hdw_import" -> at(0) && at(1)
-            "hdw_add_dict", "hdw_remove_dict", "hdw_hash_index_paged" -> at(0)
+            "hdw_add_dict" -> at(0)
+            "hdw_remove_dict", "hdw_hash_index_paged" -> at(0) && !isRoot(a[0])
             "hdw_lookup_dictionary" -> at(1)
             "hdw_set_dict_order" -> runCatching {
                 val j = JSONArray(a[0])
@@ -115,6 +118,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
 
     private fun run(op: String, a: String, b: String, c: String): String {
         val f = resolve(a) ?: throw IOException("EACCES")
+        if (op in ROOT_SAFE && isRoot(f.path)) throw IOException("EACCES")
         return when (op) {
             "stat" -> {
                 if (!f.exists()) throw FileNotFoundException()
@@ -129,7 +133,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             "rmdir" -> if (!f.exists()) throw FileNotFoundException() else if (f.isDirectory && f.delete()) "" else throw IOException("ENOTEMPTY")
             "unlink" -> if (f.isFile && f.delete()) "" else throw FileNotFoundException()
             "rename" -> {
-                val to = resolve(b) ?: throw IOException("EACCES")
+                val to = resolve(b)?.takeUnless { isRoot(it.path) } ?: throw IOException("EACCES")
                 if (!f.exists()) throw FileNotFoundException()
                 to.parentFile?.mkdirs()
                 move(f, to)

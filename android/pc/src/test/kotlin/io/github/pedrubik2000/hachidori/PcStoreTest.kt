@@ -49,6 +49,12 @@ class PcStoreTest {
         assertEquals("err:EACCES", store.fs("stat", "/dicts/../../x", "", ""))
         assertTrue(LIST_FILE !in store.fs("readdir", "/dicts", "", "", ).removePrefix("ok:"))
         assertEquals("err:EACCES", store.fs("put", "/dicts/Dictionaries.JSON", "x", ""))
+        assertEquals("", store.c("hdw_remove_dict", "/dicts/", "0", "0", "0"))
+        assertEquals("", store.c("hdw_remove_dict", "/dicts", "0", "0", "0"))
+        assertEquals("err:EACCES", store.fs("rmdir", "/dicts/", "", ""))
+        assertEquals("err:EACCES", store.fs("rename", "/dicts", "/stage-x", ""))
+        assertEquals("err:EACCES", store.fs("rename", path, "/dicts", ""))
+        assertTrue(File(dir, "dicts/dictionaries.json").isFile && store.state(null)!!.getJSONArray("dictionaries").length() == 1)
         assertEquals("err:EACCES", store.fs("read", "/dicts/dictionaries.json", "0", "-1"))
         val http = store.serve(0)
         try {

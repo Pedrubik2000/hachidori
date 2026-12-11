@@ -13,6 +13,7 @@ import java.time.format.DateTimeFormatter
 internal const val DICTIONARY_STATE = "dictionaryState"
 internal const val ROOT = "/dicts/"
 internal const val LIST_FILE = "dictionaries.json"
+internal val ROOT_SAFE = setOf("rmdir", "unlink", "rename", "put")
 private const val HIDDEN_PREFIX = "kumapie series characters · al:"
 private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
 
