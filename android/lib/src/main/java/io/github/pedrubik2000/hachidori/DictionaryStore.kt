@@ -55,6 +55,8 @@ internal class DictionaryStore(val dir: File) {
 
     private fun hidden(e: JSONObject) = e.optString("title").startsWith(HIDDEN_PREFIX)
 
+    private fun owned(e: JSONObject) = e.has("owner")
+
     private fun index(folder: String): JSONObject? {
         val f = File(File(dir, folder), "index.json")
         if (!f.isFile) return null
@@ -157,6 +159,17 @@ internal class DictionaryStore(val dir: File) {
         list.any { it.getString("folder") == entry.getString("folder") } || save(list + entry)
     }
 
+    fun entryOf(report: JSONObject): JSONObject {
+        val folder = folderName(report.getString("title"))
+        val index = runCatching { JSONObject(File(File(dir, folder), "index.json").readText(Charsets.UTF_8)) }.getOrNull()
+        return JSONObject().put("folder", folder).put("title", report.getString("title"))
+            .put("lang", index?.optString("sourceLanguage")?.takeIf { it.isNotBlank() } ?: "ja").put("group", "")
+            .put("revision", index?.optString("revision").orEmpty()).put("terms", report.optLong("termCount"))
+            .put("freq", report.optLong("frequencyCount")).put("pitch", report.optLong("pitchCount"))
+            .put("kanji", report.optLong("kanjiCount")).put("updatable", index?.optBoolean("isUpdatable") ?: false)
+            .put("enabled", true)
+    }
+
     fun entries(): List<JSONObject> = synchronized(DictionaryListLock) { load() }
 
     fun edit(change: (MutableList<JSONObject>) -> Boolean): Boolean = synchronized(DictionaryListLock) {
@@ -168,7 +181,7 @@ internal class DictionaryStore(val dir: File) {
 
     private fun clearVisibleLocked(): Boolean {
         val refused = refused()
-        return save(load().filter { hidden(it) || it.getString("folder") in refused })
+        return save(load().filter { hidden(it) || owned(it) || it.getString("folder") in refused })
     }
 
     fun apply(state: JSONObject): JSONObject? = synchronized(DictionaryListLock) { applyLocked(state) }
@@ -182,8 +195,9 @@ internal class DictionaryStore(val dir: File) {
         val shown = ArrayList<JSONObject>()
         for (r in rows) {
             val folder = r.optString("path").removePrefix(ROOT)
-            if (folder in refused) continue
             val existing = byFolder[folder]
+            if (existing?.let(::owned) == true && !profiles) existing.put("enabled", r.optBoolean("enabled", true))
+            if (folder in refused || existing?.let(::owned) == true) continue
             val e = existing ?: JSONObject().put("folder", folder).put("title", r.optString("title")).put("lang", (r.opt("language") as? String)?.takeIf { it.isNotBlank() } ?: "ja").put("group", "")
             e.put("revision", r.optString("revision")).put("terms", r.optLong("termCount")).put("freq", r.optLong("frequencyCount"))
                 .put("pitch", r.optLong("pitchCount")).put("kanji", r.optLong("kanjiCount"))
@@ -191,7 +205,7 @@ internal class DictionaryStore(val dir: File) {
             if (existing == null || !profiles) e.put("enabled", r.optBoolean("enabled", true))
             shown += e
         }
-        val kept = list.filter { hidden(it) || it.getString("folder") in refused }
+        val kept = list.filter { hidden(it) || owned(it) || it.getString("folder") in refused }
         val out = ArrayList<JSONObject>()
         var next = 0
         for (e in list) {

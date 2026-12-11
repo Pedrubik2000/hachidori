@@ -64,6 +64,35 @@ class PcStoreTest {
         assertEquals(0, look())
     }
 
+    @Test fun ownedDictionariesShowButSurviveSyncedStatesAndClears() {
+        val jp = File(System.getProperty("hachidori.zipjp").orEmpty())
+        val zm = File(System.getProperty("hachidori.zipmedia").orEmpty())
+        if (!dll.isFile || !jp.isFile || !zm.isFile) { println("skipped: set HACHIDORI_DLL, HACHIDORI_ZIPJP and HACHIDORI_ZIPMEDIA"); return }
+        val dir = File(Files.createTempDirectory("hdowned").toFile(), "dicts")
+        val store = PcStore(dir, dll)
+        assertTrue(store.importZip(jp).getBoolean("success"))
+        assertTrue(store.importZip(zm).getBoolean("success"))
+        val list = File(dir, LIST_FILE)
+        val rows = JSONArray(list.readText())
+        (0 until rows.length()).map { rows.getJSONObject(it) }.first { it.getString("title") == "Media Test" }.put("owner", "app.kumahon").put("key", "al:1")
+        list.writeText(rows.toString())
+        fun titles(s: JSONObject?) = s!!.getJSONArray("dictionaries").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("title") } }
+        val state = store.state(null)
+        assertEquals(listOf("大辞林テスト", "Media Test"), titles(state))
+        val onlyJp = JSONObject(state.toString()).put("dictionaries", JSONArray().put(state!!.getJSONArray("dictionaries").getJSONObject(0))).put("revision", 9)
+        store.apply(onlyJp)
+        assertEquals(listOf("大辞林テスト", "Media Test"), JSONArray(list.readText()).let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("title") } })
+        val off = JSONObject(state.toString()).put("revision", 10)
+        off.getJSONArray("dictionaries").getJSONObject(1).put("enabled", false)
+        store.apply(off)
+        assertEquals(false, JSONArray(list.readText()).getJSONObject(1).getBoolean("enabled"))
+        zm.copyTo(File(dir.parentFile, "hdw-stage/m.zip"))
+        assertTrue(JSONObject(store.c("hdw_import", "/m.zip", "/dicts/.owned-x", "0")).getBoolean("success"))
+        assertTrue(File(dir, ".owned-x/${folderName("Media Test")}/index.json").isFile, "an import into a scratch folder inside the store lands there")
+        store.clearVisible()
+        assertEquals(listOf("Media Test"), JSONArray(list.readText()).let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("title") } })
+    }
+
     @Test fun mediaBytesComeBackInOneCall() {
         val zm = File(System.getProperty("hachidori.zipmedia").orEmpty())
         if (!dll.isFile || !zm.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIPMEDIA"); return }

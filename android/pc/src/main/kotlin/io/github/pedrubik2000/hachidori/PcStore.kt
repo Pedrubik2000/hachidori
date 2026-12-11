@@ -108,16 +108,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         val report = JSONObject(synchronized(NativeEngine) {
             NativeEngine.call("hdw_import", arrayOf(zip.canonicalPath, dicts.dir.canonicalPath, "0").map { it.toByteArray(Charsets.UTF_8) }.toTypedArray())
         })
-        if (report.optBoolean("success")) {
-            val folder = folderName(report.getString("title"))
-            val index = runCatching { JSONObject(File(File(dicts.dir, folder), "index.json").readText(Charsets.UTF_8)) }.getOrNull()
-            dicts.add(JSONObject().put("folder", folder).put("title", report.getString("title"))
-                .put("lang", index?.optString("sourceLanguage")?.takeIf { it.isNotBlank() } ?: "ja").put("group", "")
-                .put("revision", index?.optString("revision").orEmpty()).put("terms", report.optLong("termCount"))
-                .put("freq", report.optLong("frequencyCount")).put("pitch", report.optLong("pitchCount"))
-                .put("kanji", report.optLong("kanjiCount")).put("updatable", index?.optBoolean("isUpdatable") ?: false)
-                .put("enabled", true))
-        }
+        if (report.optBoolean("success")) dicts.add(dicts.entryOf(report))
         return report
     }
 

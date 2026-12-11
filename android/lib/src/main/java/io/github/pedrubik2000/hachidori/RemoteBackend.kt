@@ -16,7 +16,7 @@ import java.util.concurrent.TimeoutException
 
 private const val CALL_SECONDS = 60L
 private const val LONG_SECONDS = 600L
-private val LONG_CALLS = setOf("hdw_import", "hdw_add_dict", "hdw_hash_index_paged", "hdw_set_dict_order")
+private val LONG_CALLS = setOf("hdw_import", OWNED, "hdw_add_dict", "hdw_hash_index_paged", "hdw_set_dict_order")
 private val LONG_FS = setOf("rename", "read", "put")
 
 class RemoteBackend(private val context: Context, private val authority: String) : DictionaryBackend {

@@ -74,6 +74,7 @@ class LocalBackend private constructor(context: Context, dir: File) : Dictionary
 
     override fun call(fn: String, args: String): String {
         val a = JSONArray(args).let { j -> Array(j.length()) { j.getString(it) } }
+        if (fn == OWNED) return owned(a)
         if (!resolved(fn, a)) {
             Log.w("Hachidori", "native $fn refused: path outside the stores")
             return if (fn == "hdw_import") IMPORT_REFUSED else ""
@@ -86,6 +87,53 @@ class LocalBackend private constructor(context: Context, dir: File) : Dictionary
                 else -> r
             }
         }
+    }
+
+    private fun owned(a: Array<String>): String {
+        if (a.size < 4) return ""
+        val (op, owner, key) = a
+        fun mine(e: JSONObject) = e.optString("owner") == owner && e.optString("key") == key
+        return when (op) {
+            "list" -> {
+                dropOwned { it.has("owner") && !File(File(dicts.dir, it.getString("folder")), "index.json").isFile }
+                JSONArray(dicts.entries().filter { it.optString("owner") == owner }.map { it.optString("key") }).toString()
+            }
+            "remove" -> dropOwned(::mine).toString()
+            "import" -> {
+                val zip = resolve(a[3])?.takeIf { inside(it, stage) && it.isFile } ?: return IMPORT_REFUSED
+                val scratch = File(dicts.dir, ".owned-${java.util.UUID.randomUUID()}")
+                try {
+                    val report = JSONObject(synchronized(NativeEngine) {
+                        scratch.mkdirs()
+                        NativeEngine.call("hdw_import", arrayOf(zip.path, scratch.path, "0").map { it.toByteArray(Charsets.UTF_8) }.toTypedArray())
+                    })
+                    if (!report.optBoolean("success")) return report.toString()
+                    val folder = folderName(report.getString("title"))
+                    val placed = synchronized(NativeEngine) {
+                        dicts.edit { l ->
+                            val there = File(dicts.dir, folder)
+                            val taken = l.any { it.getString("folder") == folder && !mine(it) } || (there.exists() && l.none { it.getString("folder") == folder })
+                            if (taken) return@edit false
+                            l.filter(::mine).forEach { File(dicts.dir, it.getString("folder")).deleteRecursively() }
+                            l.removeAll(::mine)
+                            if (!File(scratch, folder).renameTo(there)) return@edit false
+                            l.add(dicts.entryOf(report).put("owner", owner).put("key", key))
+                        }
+                    }
+                    if (placed) report.toString() else report.put("success", false).put("error", "title taken by another dictionary").toString()
+                } finally {
+                    zip.delete(); scratch.deleteRecursively()
+                }
+            }
+            else -> ""
+        }
+    }
+
+    private fun dropOwned(match: (JSONObject) -> Boolean): Boolean = synchronized(NativeEngine) {
+        val gone = ArrayList<String>()
+        dicts.edit { l -> l.filter(match).mapTo(gone) { it.getString("folder") }; l.removeAll(match); gone.isNotEmpty() }
+        gone.forEach { f -> File(dicts.dir, f).takeIf { it.canonicalFile.parentFile == dicts.dir.canonicalFile }?.deleteRecursively() }
+        gone.isNotEmpty()
     }
 
     override fun openStream(path: String, write: Boolean): ParcelFileDescriptor {

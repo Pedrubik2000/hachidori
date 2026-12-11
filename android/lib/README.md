@@ -99,6 +99,12 @@ when a note is added; return null when there is nothing, and the note goes in wi
 
   Calls time out after 60 s (imports, dictionary loads and file moves after 10 minutes). Measured on the emulator:
   about +1 ms per lookup through the provider.
+- Another app's own dictionaries (Android, LocalBackend or RemoteBackend): `OwnedDictionaries.import(backend, zip,
+  owner, key)` installs a zip into the owner's store, replacing that owner+key; `remove(backend, owner, key)`,
+  `keys(backend, owner)` (also prunes entries whose folder is gone). Entries carry `owner` and `key` in
+  `dictionaries.json`: Hachidori shows them, a synced dictionary state never drops them (only their enabled flag
+  follows it), and an import whose title belongs to any other dictionary fails without touching it. The owner app
+  must keep both fields when it rewrites the list and leave owned entries out of what it syncs to other devices.
 - Dictionary images: `call(MEDIA_BYTES, ["<dictionary title>", "<path>"])` returns the file's bytes as an
   ISO-8859-1 string ("" when missing) in one call under the engine lock, on every backend. Don't pair
   `hdw_media` with `hdw_media_data`: the engine keeps one media buffer for every caller, so another app's lookup
