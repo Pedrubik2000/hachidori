@@ -19,7 +19,7 @@ private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").wi
 internal fun folderName(title: String): String {
     if (title.isNotEmpty() && title != "." && title != ".." && title.none { it == '/' || it == '\\' || it == '\u0000' }) return title
     var hash = 0x811c9dc5.toInt()
-    for (b in title.toByteArray()) hash = (hash xor (b.toInt() and 0xff)) * 0x01000193
+    for (b in title.toByteArray(Charsets.UTF_8)) hash = (hash xor (b.toInt() and 0xff)) * 0x01000193
     return title.map { if (it == '/' || it == '\\' || it == ':' || it == '\u0000') '_' else it }.joinToString("") + " #%08x".format(hash)
 }
 
@@ -34,14 +34,14 @@ internal class DictionaryStore(val dir: File) {
     private var refusedSet = emptySet<String>()
 
     private fun load(): List<JSONObject> = runCatching {
-        val a = JSONArray(String(file.readFully()))
+        val a = JSONArray(String(file.readFully(), Charsets.UTF_8))
         (0 until a.length()).map { a.getJSONObject(it) }
     }.getOrDefault(emptyList())
 
     private fun save(list: List<JSONObject>): Boolean {
         val out = file.startWrite()
         return try {
-            out.write(JSONArray(list).toString().toByteArray())
+            out.write(JSONArray(list).toString().toByteArray(Charsets.UTF_8))
             file.finishWrite(out)
             true
         } catch (e: java.io.IOException) {
@@ -85,7 +85,7 @@ internal class DictionaryStore(val dir: File) {
         if (h.size == 16 && b.getInt(0) == 0x49534448 && b.getInt(4) == 1) b.getShort(12).toInt() and 0xffff else 0
     }.getOrDefault(0)
 
-    private fun id(title: String) = MessageDigest.getInstance("SHA-256").digest(title.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+    private fun id(title: String) = MessageDigest.getInstance("SHA-256").digest(title.toByteArray(Charsets.UTF_8)).take(16).joinToString("") { "%02x".format(it) }
 
     private fun n(o: JSONObject?, vararg path: String): Long {
         var cur: JSONObject? = o

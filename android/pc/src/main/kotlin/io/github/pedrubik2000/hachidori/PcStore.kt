@@ -25,9 +25,9 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
     private fun inside(f: File, base: File) = f.canonicalFile.toPath().startsWith(base.canonicalFile.toPath())
 
     private fun blocked(f: File): Boolean {
-        val parts = root.relativize(f.canonicalFile.toPath()).map { it.toString() }.filter { it.isNotEmpty() }
-        if (parts == listOf(LIST_FILE)) return true
-        val refused = dicts.refused()
+        val parts = root.relativize(f.canonicalFile.toPath()).map { it.toString().lowercase() }.filter { it.isNotEmpty() }
+        if (parts.firstOrNull()?.startsWith(LIST_FILE) == true) return true
+        val refused = dicts.refused().map { it.lowercase() }.toSet()
         return (1..parts.size).any { parts.take(it).joinToString("/") in refused }
     }
 
@@ -76,14 +76,19 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
 
     fun importZip(zip: File): JSONObject {
         val report = JSONObject(synchronized(NativeEngine) {
-            NativeEngine.call("hdw_import", arrayOf(zip.canonicalPath, dicts.dir.canonicalPath, "0").map { it.toByteArray() }.toTypedArray())
+            NativeEngine.call("hdw_import", arrayOf(zip.canonicalPath, dicts.dir.canonicalPath, "0").map { it.toByteArray(Charsets.UTF_8) }.toTypedArray())
         })
-        if (report.optBoolean("success")) {
-            val title = report.getString("title")
+        if (report.optBoolean("success")) synchronized(DictionaryListLock) {
+            val folder = folderName(report.getString("title"))
+            val index = runCatching { JSONObject(File(File(dicts.dir, folder), "index.json").readText(Charsets.UTF_8)) }.getOrNull()
             val state = dicts.state(null) ?: JSONObject().put("dictionaries", JSONArray())
             val rows = state.getJSONArray("dictionaries")
-            if ((0 until rows.length()).none { rows.getJSONObject(it).optString("path") == ROOT + folderName(title) }) {
-                rows.put(JSONObject().put("path", ROOT + folderName(title)).put("title", title).put("enabled", true))
+            if ((0 until rows.length()).none { rows.getJSONObject(it).optString("path") == ROOT + folder }) {
+                rows.put(JSONObject().put("path", ROOT + folder).put("title", report.getString("title")).put("enabled", true)
+                    .put("language", index?.optString("sourceLanguage")?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+                    .put("revision", index?.optString("revision").orEmpty()).put("termCount", report.optLong("termCount"))
+                    .put("frequencyCount", report.optLong("frequencyCount")).put("pitchCount", report.optLong("pitchCount"))
+                    .put("kanjiCount", report.optLong("kanjiCount")))
                 dicts.apply(state)
             }
         }
@@ -168,8 +173,11 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             x.sendResponseHeaders(code, if (bytes.isEmpty()) -1 else bytes.size.toLong())
             x.responseBody.use { it.write(bytes) }
         }
+        fun foreign(x: HttpExchange) = x.requestHeaders.containsKey("Origin") ||
+            x.requestHeaders.getFirst("Host")?.substringBeforeLast(':') !in setOf("127.0.0.1", "localhost", "[::1]")
         createContext("/hd/call") { x ->
             x.use {
+                if (foreign(x)) return@use reply(x, 403, ByteArray(0))
                 runCatching { answer(String(x.requestBody.readBytes(), Charsets.UTF_8)) }
                     .onSuccess { reply(x, 200, it.toByteArray(Charsets.UTF_8)) }
                     .onFailure { reply(x, 400, (it.message ?: it.toString()).toByteArray()) }
@@ -177,6 +185,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         }
         createContext("/hd/stream") { x ->
             x.use {
+                if (foreign(x)) return@use reply(x, 403, ByteArray(0))
                 val f = runCatching { read(JSONObject(String(x.requestBody.readBytes(), Charsets.UTF_8)).getString("path")) }.getOrNull()
                 if (f == null) reply(x, 404, ByteArray(0)) else {
                     x.sendResponseHeaders(200, f.length().takeIf { it > 0 } ?: -1)

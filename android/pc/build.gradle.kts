@@ -17,7 +17,7 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    jvmArgs("-Xss16m")
+    jvmArgs("-Xss16m", "-Dsun.net.http.allowRestrictedHeaders=true")
     systemProperty("hachidori.dll", System.getenv("HACHIDORI_DLL") ?: "")
     systemProperty("hachidori.zip", System.getenv("HACHIDORI_ZIP") ?: "")
 }

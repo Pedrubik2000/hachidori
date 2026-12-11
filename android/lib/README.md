@@ -81,6 +81,11 @@ when a note is added; return null when there is nothing, and the note goes in wi
   engine's file reads wait on it, so never wait on the main thread or the engine inside it.
 - `RemoteBackend(context, authority)`: every call goes to the owning app through a ContentProvider. Needs no
   native library. Archives travel as ParcelFileDescriptors, never inside Bundles.
+- `HubBackend(post, cacheDir)`: the store of a computer, through the owner app's KumaHub link. `post(path, body)`
+  sends a signed POST to the PC hub (`/hd/call`, `/hd/stream`) and returns the open connection; check the hub's
+  `X-Sig` there. The PC runs `android/pc` (`PcStore(dir, dll).serve()`, loopback port 8772) and the hub
+  `relayHachidori()`. Reads only for files: imports and archive writes happen on the computer. One engine on the
+  computer for every linked device: they share its dictionaries and order.
 - Owner side: declare an exported provider that extends `HachidoriStoreProvider` (override `createBackend` to
   change the directory). The provider lets in callers signed with the owner's own key, and callers whose signing
   certificate SHA-256 is in `allowedCertificates` (override it; Android 9 or later). Apps signed with different

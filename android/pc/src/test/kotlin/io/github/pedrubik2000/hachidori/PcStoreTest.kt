@@ -33,6 +33,8 @@ class PcStoreTest {
         assertEquals("", store.c("hdw_add_dict", "/dicts/../../x", "0", "0", "0"))
         assertEquals("err:EACCES", store.fs("stat", "/dicts/../../x", "", ""))
         assertTrue(LIST_FILE !in store.fs("readdir", "/dicts", "", "", ).removePrefix("ok:"))
+        assertEquals("err:EACCES", store.fs("put", "/dicts/Dictionaries.JSON", "x", ""))
+        assertEquals("err:EACCES", store.fs("read", "/dicts/dictionaries.json", "0", "-1"))
         val http = store.serve(0)
         try {
             val u = URL("http://127.0.0.1:${http.address.port}/hd/call").openConnection() as HttpURLConnection
@@ -40,6 +42,11 @@ class PcStoreTest {
             u.outputStream.use { it.write(JSONObject().put("m", "call").put("fn", "hdw_lookup").put("a", JSONArray(listOf("食べる", "4", "16", "{\"language\":\"ja\"}")).toString()).toString().toByteArray()) }
             assertEquals(200, u.responseCode)
             assertTrue(JSONObject(u.inputStream.readBytes().toString(Charsets.UTF_8)).getJSONArray("results").length() > 0)
+            val web = URL("http://127.0.0.1:${http.address.port}/hd/call").openConnection() as HttpURLConnection
+            web.requestMethod = "POST"; web.doOutput = true; web.setRequestProperty("Origin", "https://evil.example")
+            web.outputStream.use { it.write("{\"m\":\"clear\"}".toByteArray()) }
+            assertEquals(403, web.responseCode)
+            assertEquals(1, store.state(null)!!.getJSONArray("dictionaries").length())
             val s = URL("http://127.0.0.1:${http.address.port}/hd/stream").openConnection() as HttpURLConnection
             s.requestMethod = "POST"; s.doOutput = true
             s.outputStream.use { it.write("{\"path\":\"$path/index.json\"}".toByteArray()) }
