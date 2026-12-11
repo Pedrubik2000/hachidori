@@ -86,6 +86,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             if (fn in SESSION) loaded = null
             val r = NativeEngine.call(if (fn == MEDIA_BYTES) "hdw_media" else fn, args)
             if (fn in REPLAY) session += fn to args
+            if (fn == "hdw_remove_dict") forget(a[0])
             when {
                 fn == "hdw_media_data" -> binary(NativeEngine.media())
                 fn == MEDIA_BYTES -> if ((r.toIntOrNull() ?: 0) > 0) binary(NativeEngine.media()) else ""
@@ -93,6 +94,8 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             }
         }
     }
+
+    private fun forget(path: String) = session.removeIf { (f, x) -> f == "hdw_add_dict" && String(x[0], Charsets.UTF_8) == path }
 
     fun media(dictionary: String, path: String): ByteArray? = synchronized(NativeEngine) {
         loadAll()
@@ -219,6 +222,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         if (!dicts.edit { list -> list.removeIf { it.getString("folder") == f } }) return false
         return synchronized(NativeEngine) {
             engineCall("hdw_reset"); loaded = null; swapped = true
+            forget(File(dicts.dir, f).canonicalPath)
             File(dicts.dir, f).takeIf { it.canonicalFile.parentFile == dicts.dir.canonicalFile }?.deleteRecursively() ?: false
         }
     }

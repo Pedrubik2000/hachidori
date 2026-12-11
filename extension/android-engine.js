@@ -80,7 +80,7 @@ export default async function createHoshidicts() {
       const text = JSON.stringify(args.map(String));
       if (name === "hdw_media") {
         const bytes = bridge.call("hdw_media_bytes", text);
-        if (!bytes.startsWith("!native-error:")) media = fromBinary(bytes);
+        if (bytes && !bytes.startsWith("!native-error:")) media = fromBinary(bytes);
         else media = Number(bridge.call("hdw_media", text)) > 0 ? fromBinary(bridge.call("hdw_media_data", "[]")) : new Uint8Array(0);
         return media.length;
       }
