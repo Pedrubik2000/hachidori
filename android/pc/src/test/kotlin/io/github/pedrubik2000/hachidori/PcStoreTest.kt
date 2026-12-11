@@ -27,6 +27,16 @@ class PcStoreTest {
         assertEquals("1", store.c("hdw_add_dict", rows.getJSONObject(0).getString("path"), "0", "0", "0"))
         assertEquals("1", store.c("hdw_language_load", File(lang, "language.json").readText(), File(lang, "transforms.json").readText()))
         assertTrue(JSONObject(store.c("hdw_lookup", "食べた", "4", "16", "{\"language\":\"ja\"}")).getJSONArray("results").length() > 0)
+        store.c("hdw_reset"); store.c("hdw_init_storage", "0")
+        fun client() = JSONObject(store.c("hdw_lookup", "食べる", "4", "16", "{\"language\":\"ja\"}")).getJSONArray("results").length()
+        assertEquals(0, client())
+        store.answer(JSONObject().put("m", "lookup").put("text", "食べる").toString())
+        assertEquals(0, client(), "a linked device's own session comes back after a store lookup")
+        assertEquals(false, store.remove("dictionaries.json"))
+        assertEquals(1, store.state(null)!!.getJSONArray("dictionaries").length())
+        val folder = JSONArray(store.answer("{\"m\":\"list\"}")).getJSONObject(0).getString("folder")
+        assertTrue(store.setOrder(listOf(folder, folder)))
+        assertEquals(1, JSONArray(store.answer("{\"m\":\"list\"}")).length())
     }
 
     @Test fun twoClientsLookUpWithTheirOwnProfileAndEditTheListOneStepAtATime() {

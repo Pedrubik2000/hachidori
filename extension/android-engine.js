@@ -77,12 +77,15 @@ export default async function createHoshidicts() {
         engine.HEAPU8.set(media, 1);
         return 1;
       }
-      const out = bridge.call(name === "hdw_media" ? "hdw_media_bytes" : name, JSON.stringify(args.map(String)));
-      if (out.startsWith("!native-error:")) throw new Error(out.slice(14));
+      const text = JSON.stringify(args.map(String));
       if (name === "hdw_media") {
-        media = fromBinary(out);
+        const bytes = bridge.call("hdw_media_bytes", text);
+        if (!bytes.startsWith("!native-error:")) media = fromBinary(bytes);
+        else media = Number(bridge.call("hdw_media", text)) > 0 ? fromBinary(bridge.call("hdw_media_data", "[]")) : new Uint8Array(0);
         return media.length;
       }
+      const out = bridge.call(name, text);
+      if (out.startsWith("!native-error:")) throw new Error(out.slice(14));
       if (returnType === "string") return out;
       return returnType === null ? undefined : Number(out);
     },

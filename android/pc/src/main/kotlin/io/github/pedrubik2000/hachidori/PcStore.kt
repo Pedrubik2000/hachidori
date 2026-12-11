@@ -14,6 +14,8 @@ import java.util.concurrent.Executors
 
 class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteFile.parentFile, "hdw-stage"), private val languages: File? = null) {
     private var loaded: String? = null
+    private val session = mutableListOf<Pair<String, Array<ByteArray>>>()
+    private var swapped = false
 
     private val dicts = DictionaryStore(dir.absoluteFile)
     private val root = dicts.dir.canonicalFile.toPath()
@@ -74,8 +76,16 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         val a = JSONArray(args).let { j -> Array(j.length()) { j.getString(it) } }
         if (!resolved(fn, a)) return if (fn == "hdw_import") IMPORT_REFUSED else ""
         return synchronized(NativeEngine) {
+            val args = Array(a.size) { a[it].toByteArray(Charsets.UTF_8) }
+            if (fn == "hdw_reset") { session.clear(); swapped = false }
+            else if (swapped && session.isNotEmpty()) {
+                engineCall("hdw_reset")
+                session.forEach { (f, x) -> NativeEngine.call(f, x) }
+                swapped = false; loaded = null
+            }
             if (fn in SESSION) loaded = null
-            val r = NativeEngine.call(if (fn == MEDIA_BYTES) "hdw_media" else fn, Array(a.size) { a[it].toByteArray(Charsets.UTF_8) })
+            val r = NativeEngine.call(if (fn == MEDIA_BYTES) "hdw_media" else fn, args)
+            if (fn in REPLAY) session += fn to args
             when {
                 fn == "hdw_media_data" -> binary(NativeEngine.media())
                 fn == MEDIA_BYTES -> if ((r.toIntOrNull() ?: 0) > 0) binary(NativeEngine.media()) else ""
@@ -190,6 +200,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
                 engineCall("hdw_language_load", File(d, "language.json").readText(), File(d, "transforms.json").takeIf { it.isFile }?.readText().orEmpty())
             }
             loaded = sig
+            swapped = true
         }
         return list
     }
@@ -205,9 +216,11 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
 
     fun remove(folder: String): Boolean {
         val f = folderOf(folder)
-        val ok = dicts.edit { list -> list.removeIf { it.getString("folder") == f } }
-        synchronized(NativeEngine) { loaded = null; File(dicts.dir, f).takeIf { it.canonicalFile.parentFile == dicts.dir.canonicalFile }?.deleteRecursively() }
-        return ok
+        if (!dicts.edit { list -> list.removeIf { it.getString("folder") == f } }) return false
+        return synchronized(NativeEngine) {
+            engineCall("hdw_reset"); loaded = null; swapped = true
+            File(dicts.dir, f).takeIf { it.canonicalFile.parentFile == dicts.dir.canonicalFile }?.deleteRecursively() ?: false
+        }
     }
 
     fun setEnabled(folder: String, on: Boolean): Boolean = folderOf(folder).let { f ->
@@ -215,7 +228,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
     }
 
     fun setOrder(folders: List<String>): Boolean {
-        val order = folders.map(::folderOf)
+        val order = folders.map(::folderOf).distinct()
         return dicts.edit { list ->
             val byFolder = list.associateBy { it.getString("folder") }
             val sorted = order.mapNotNull { byFolder[it] } + list.filter { it.getString("folder") !in order }
@@ -280,6 +293,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
 
     companion object {
         const val PC_PORT = 8772
+        private val REPLAY = setOf("hdw_init_storage", "hdw_add_dict", "hdw_set_dict_order", "hdw_language_load")
         private val SESSION = setOf("hdw_reset", "hdw_init_storage", "hdw_add_dict", "hdw_remove_dict", "hdw_set_dict_order", "hdw_import", "hdw_language_load")
 
         fun defaultDir(): File = File(System.getenv("APPDATA")?.takeIf { it.isNotBlank() } ?: System.getProperty("user.home"), "kumapie/dictionaries")
