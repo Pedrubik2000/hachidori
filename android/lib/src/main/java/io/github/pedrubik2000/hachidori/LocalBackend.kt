@@ -16,7 +16,10 @@ class LocalBackend private constructor(context: Context, dir: File) : Dictionary
     private val dicts = DictionaryStore(dir)
     private val stage = File(context.applicationContext.cacheDir, "hdw-stage").apply { deleteRecursively(); mkdirs() }
 
-    init { NativeEngine.setRoot(dicts.dir.path.toByteArray()) }
+    init {
+        NativeEngine.setRoot(dicts.dir.path.toByteArray())
+        dicts.dir.listFiles { f -> f.name.startsWith(".owned-") }?.forEach { it.deleteRecursively() }
+    }
 
     companion object {
         @Volatile private var instance: LocalBackend? = null
@@ -114,13 +117,15 @@ class LocalBackend private constructor(context: Context, dir: File) : Dictionary
                             val there = File(dicts.dir, folder)
                             val taken = l.any { it.getString("folder") == folder && !mine(it) } || (there.exists() && l.none { it.getString("folder") == folder })
                             if (taken) return@edit false
-                            l.filter(::mine).forEach { File(dicts.dir, it.getString("folder")).deleteRecursively() }
+                            val old = l.filter(::mine).map { File(dicts.dir, it.getString("folder")) }.filter { it.canonicalFile.parentFile == dicts.dir.canonicalFile }
+                            val aside = old.associateWith { File(scratch, "old-" + it.name) }
+                            aside.forEach { (from, to) -> from.renameTo(to) }
+                            if (!File(scratch, folder).renameTo(there)) { aside.forEach { (from, to) -> to.renameTo(from) }; return@edit false }
                             l.removeAll(::mine)
-                            if (!File(scratch, folder).renameTo(there)) return@edit false
                             l.add(dicts.entryOf(report).put("owner", owner).put("key", key))
                         }
                     }
-                    if (placed) report.toString() else report.put("success", false).put("error", "title taken by another dictionary").toString()
+                    if (placed) report.toString() else report.put("success", false).put("error", "title taken by another dictionary, or the move into the store failed").toString()
                 } finally {
                     zip.delete(); scratch.deleteRecursively()
                 }
