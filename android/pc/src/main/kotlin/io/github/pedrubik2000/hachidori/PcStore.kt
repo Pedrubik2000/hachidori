@@ -75,9 +75,18 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         if (!resolved(fn, a)) return if (fn == "hdw_import") IMPORT_REFUSED else ""
         return synchronized(NativeEngine) {
             if (fn in SESSION) loaded = null
-            val r = NativeEngine.call(fn, Array(a.size) { a[it].toByteArray(Charsets.UTF_8) })
-            if (fn == "hdw_media_data") binary(NativeEngine.media()) else r
+            val r = NativeEngine.call(if (fn == MEDIA_BYTES) "hdw_media" else fn, Array(a.size) { a[it].toByteArray(Charsets.UTF_8) })
+            when {
+                fn == "hdw_media_data" -> binary(NativeEngine.media())
+                fn == MEDIA_BYTES -> if ((r.toIntOrNull() ?: 0) > 0) binary(NativeEngine.media()) else ""
+                else -> r
+            }
         }
+    }
+
+    fun media(dictionary: String, path: String): ByteArray? = synchronized(NativeEngine) {
+        loadAll()
+        if ((engineCall("hdw_media", dictionary, path).toIntOrNull() ?: 0) > 0) NativeEngine.media() else null
     }
 
     fun importZip(zip: File): JSONObject = synchronized(NativeEngine) { loaded = null; importZipLocked(zip) }
@@ -246,6 +255,13 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
                 runCatching { answer(String(x.requestBody.readBytes(), Charsets.UTF_8)) }
                     .onSuccess { reply(x, 200, it.toByteArray(Charsets.UTF_8)) }
                     .onFailure { reply(x, 400, (it.message ?: it.toString()).toByteArray()) }
+            }
+        }
+        createContext("/hd/media") { x ->
+            x.use {
+                if (foreign(x)) return@use reply(x, 403, ByteArray(0))
+                val bytes = runCatching { JSONObject(String(x.requestBody.readBytes(), Charsets.UTF_8)).let { this@PcStore.media(it.getString("dictionary"), it.getString("path")) } }.getOrNull()
+                if (bytes == null) reply(x, 404, ByteArray(0)) else reply(x, 200, bytes)
             }
         }
         createContext("/hd/stream") { x ->

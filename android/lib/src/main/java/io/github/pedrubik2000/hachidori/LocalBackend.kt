@@ -79,8 +79,12 @@ class LocalBackend private constructor(context: Context, dir: File) : Dictionary
             return if (fn == "hdw_import") IMPORT_REFUSED else ""
         }
         return synchronized(NativeEngine) {
-            val r = NativeEngine.call(fn, Array(a.size) { a[it].toByteArray(Charsets.UTF_8) })
-            if (fn == "hdw_media_data") binary(NativeEngine.media()) else r
+            val r = NativeEngine.call(if (fn == MEDIA_BYTES) "hdw_media" else fn, Array(a.size) { a[it].toByteArray(Charsets.UTF_8) })
+            when {
+                fn == "hdw_media_data" -> binary(NativeEngine.media())
+                fn == MEDIA_BYTES -> if ((r.toIntOrNull() ?: 0) > 0) binary(NativeEngine.media()) else ""
+                else -> r
+            }
         }
     }
 

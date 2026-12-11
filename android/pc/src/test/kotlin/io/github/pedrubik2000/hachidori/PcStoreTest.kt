@@ -48,6 +48,27 @@ class PcStoreTest {
         assertEquals(0, look())
     }
 
+    @Test fun mediaBytesComeBackInOneCall() {
+        val zm = File(System.getProperty("hachidori.zipmedia").orEmpty())
+        if (!dll.isFile || !zm.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIPMEDIA"); return }
+        val store = PcStore(File(Files.createTempDirectory("hdmedia").toFile(), "dicts"), dll)
+        assertTrue(store.importZip(zm).getBoolean("success"))
+        val png = java.util.zip.ZipFile(zm).use { z -> z.getInputStream(z.getEntry("img/a.png")).readBytes() }
+        assertTrue(png.contentEquals(store.media("Media Test", "img/a.png")))
+        assertEquals(null, store.media("Media Test", "img/none.png"))
+        assertTrue(png.contentEquals(store.c(MEDIA_BYTES, "Media Test", "img/a.png").toByteArray(Charsets.ISO_8859_1)))
+        assertEquals("", store.c(MEDIA_BYTES, "Media Test", "img/none.png"))
+        val http = store.serve(0)
+        try {
+            fun get(path: String) = (URL("http://127.0.0.1:${http.address.port}/hd/media").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true
+                outputStream.use { it.write(JSONObject().put("dictionary", "Media Test").put("path", path).toString().toByteArray()) }
+            }
+            assertTrue(png.contentEquals(get("img/a.png").inputStream.readBytes()))
+            assertEquals(404, get("img/none.png").responseCode)
+        } finally { http.stop(0) }
+    }
+
     @Test fun importsLooksUpAndServesOverLoopback() {
         if (!dll.isFile || !zip.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIP"); return }
         val dir = Files.createTempDirectory("hdpc").toFile()

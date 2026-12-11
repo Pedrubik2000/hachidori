@@ -99,6 +99,10 @@ when a note is added; return null when there is nothing, and the note goes in wi
 
   Calls time out after 60 s (imports, dictionary loads and file moves after 10 minutes). Measured on the emulator:
   about +1 ms per lookup through the provider.
+- Dictionary images: `call(MEDIA_BYTES, ["<dictionary title>", "<path>"])` returns the file's bytes as an
+  ISO-8859-1 string ("" when missing) in one call under the engine lock, on every backend. Don't pair
+  `hdw_media` with `hdw_media_data`: the engine keeps one media buffer for every caller, so another app's lookup
+  can land between them. On the PC, `POST /hd/media {"dictionary","path"}` returns the raw bytes (404 when missing).
 
 ## What the host app must add
 
