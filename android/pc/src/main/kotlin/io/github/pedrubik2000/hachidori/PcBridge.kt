@@ -163,13 +163,38 @@ internal class PcBridge(private val hub: PcHub, private val view: PcPage, privat
         return 0
     }
 
-    fun scene(from: Int, audio: Boolean, png: Boolean): Int = -1
+    private fun withoutId3(bytes: ByteArray): ByteArray {
+        if (bytes.size < 10 || bytes[0] != 'I'.code.toByte() || bytes[1] != 'D'.code.toByte() || bytes[2] != '3'.code.toByte()) return bytes
+        val size = (6..9).fold(0) { n, i -> (n shl 7) or (bytes[i].toInt() and 0x7f) } + 10 + (if (bytes[5].toInt() and 0x10 != 0) 10 else 0)
+        return if (size < bytes.size) bytes.copyOfRange(size, bytes.size) else bytes
+    }
 
-    fun scenePicture(from: Int, png: Boolean) = ""
+    private fun sceneBytes(audio: Boolean, png: Boolean): String {
+        val hook = (if (audio) hub.sceneAudio else hub.scenePicture) ?: return ""
+        var bytes = runCatching { hook() }.onFailure { hub.log("scene hook: ${it.message}") }.getOrNull() ?: return ""
+        if (audio) bytes = withoutId3(bytes)
+        else if (png) bytes = java.io.ByteArrayOutputStream().also { out ->
+            val image = javax.imageio.ImageIO.read(bytes.inputStream()) ?: return ""
+            javax.imageio.ImageIO.write(image, "png", out)
+        }.toByteArray()
+        return java.util.Base64.getEncoder().encodeToString(bytes)
+    }
 
-    fun sceneAudio(from: Int) = ""
+    fun scene(from: Int, audio: Boolean, png: Boolean): Int = hub.locked {
+        if (!trusted || own(from) == null) return@locked -1
+        val k = ++hub.nextScene
+        hub.sceneWorker.execute {
+            val data = sceneBytes(audio, png)
+            hub.locked { hub.deliver(from, JSONObject().put("t", "scene").put("k", k).put("d", data)) }
+        }
+        k
+    }
 
-    fun hasScenePicture() = false
+    fun scenePicture(from: Int, png: Boolean) = if (!trusted || hub.locked { own(from) } == null) "" else sceneBytes(false, png)
 
-    fun hasSceneAudio() = false
+    fun sceneAudio(from: Int) = if (!trusted || hub.locked { own(from) } == null) "" else sceneBytes(true, false)
+
+    fun hasScenePicture() = trusted && hub.scenePicture != null
+
+    fun hasSceneAudio() = trusted && hub.sceneAudio != null
 }

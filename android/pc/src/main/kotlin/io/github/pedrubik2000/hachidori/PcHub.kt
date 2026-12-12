@@ -47,6 +47,10 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
     @Volatile var onPopupShown: () -> Unit = {}
     @Volatile var onPopupGone: () -> Unit = {}
     @Volatile var onPopupTap: (Double, Double) -> Unit = { _, _ -> }
+    @Volatile var scenePicture: (() -> ByteArray?)? = null
+    @Volatile var sceneAudio: (() -> ByteArray?)? = null
+    internal val sceneWorker = Executors.newSingleThreadExecutor { Thread(it, "hachidori-scene").apply { isDaemon = true } }
+    internal var nextScene = 0
 
     init { dataDir.mkdirs() }
 
@@ -220,5 +224,6 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
         closeAll()
         timer.shutdownNow()
         settingsWorker.shutdownNow()
+        sceneWorker.shutdownNow()
     }
 }

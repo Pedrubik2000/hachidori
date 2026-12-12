@@ -38,6 +38,10 @@ class HachidoriPc {
     var onTapOutside: ((x: Double, y: Double) -> Unit)? = null
     var appAnki: ((JSONObject) -> JSONObject)? = null
         set(value) { field = value; hub?.appAnki = value }
+    var scenePicture: (() -> ByteArray?)? = null
+        set(value) { field = value; hub?.scenePicture = value }
+    var sceneAudio: (() -> ByteArray?)? = null
+        set(value) { field = value; hub?.sceneAudio = value }
 
     var log: (String) -> Unit = {}
 
@@ -63,6 +67,8 @@ class HachidoriPc {
         hub = h
         engine = PcEngineHost(store) { log(it) }
         h.appAnki = appAnki
+        h.scenePicture = scenePicture
+        h.sceneAudio = sceneAudio
         h.onPopupHidden = ::hideOverlay
         h.onPopupShown = { setVisible(true) }
         h.onPopupGone = { setVisible(false) }

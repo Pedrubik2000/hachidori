@@ -36,6 +36,33 @@ class HachidoriPcTest {
         assertEquals(1, hub.ctxs.size)
     }
 
+    @Test fun sceneHooksGiveAudioWithoutId3AndPicturesAsPng() {
+        if (!ready()) { println("skipped: set HACHIDORI_DLL, HACHIDORI_ZIPJP, HACHIDORI_EXT, HACHIDORI_JCEF"); return }
+        val data = Files.createTempDirectory("hdscene").toFile()
+        val hub = PcHub(File(data, "app"), ext, store(data), {}, {})
+        val page = object : PcPage { override fun eval(js: String) {} }
+        val bg = hub.bridge(page, BACKGROUND_TAB, true)
+        val popup = hub.bridge(page, POPUP_TAB, false)
+        val id = bg.register(org.json.JSONObject().put("url", HD_BASE + "background.html").put("frameId", 0).toString())
+        assertEquals(false, bg.hasSceneAudio())
+        assertEquals("", bg.sceneAudio(id))
+        val mp3 = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 1, 2)
+        hub.sceneAudio = { byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 0, 0, 0, 0, 0, 2, 9, 9) + mp3 }
+        val jpg = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(java.awt.image.BufferedImage(4, 3, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", it) }.toByteArray()
+        hub.scenePicture = { jpg }
+        val b64 = java.util.Base64.getDecoder()
+        assertTrue(b64.decode(bg.sceneAudio(id)).contentEquals(mp3), "the ID3 header is cut")
+        val png = b64.decode(bg.scenePicture(id, true))
+        assertEquals(4, javax.imageio.ImageIO.read(png.inputStream()).width)
+        assertTrue(png.copyOfRange(1, 4).contentEquals("PNG".toByteArray()))
+        assertTrue(b64.decode(bg.scenePicture(id, false)).contentEquals(jpg))
+        assertEquals(false, popup.hasScenePicture())
+        assertEquals("", popup.scenePicture(id, true))
+        assertEquals(-1, popup.scene(id, true, false))
+        assertTrue(bg.scene(id, true, false) > 0)
+        hub.shutdown()
+    }
+
     @Test fun aTapOnAWordInThePopupLooksItUpAndTheReplyHasTheEntry() {
         if (!ready()) { println("skipped: set HACHIDORI_DLL, HACHIDORI_ZIPJP, HACHIDORI_EXT, HACHIDORI_JCEF"); return }
         val data = Files.createTempDirectory("hdpc").toFile()
