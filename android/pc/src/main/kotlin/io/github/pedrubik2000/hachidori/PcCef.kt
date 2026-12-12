@@ -50,11 +50,12 @@ internal class PcResource(private val pool: Executor, private val server: PcServ
         val url = req.url
         val method = req.method
         val body = bodyOf(req)
-        pool.execute {
-            res = runCatching { server.answer(url, method, body, origin) }.getOrElse { PcResponse(500, "text/plain", (it.message ?: it.toString()).toByteArray()) }
-            cb.Continue()
-        }
-        return true
+        return runCatching {
+            pool.execute {
+                res = runCatching { server.answer(url, method, body, origin) }.getOrElse { PcResponse(500, "text/plain", (it.message ?: it.toString()).toByteArray()) }
+                cb.Continue()
+            }
+        }.isSuccess
     }
 
     override fun getResponseHeaders(response: CefResponse, length: IntRef, redirect: StringRef) {

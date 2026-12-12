@@ -57,7 +57,7 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
 
     internal fun <T> locked(f: () -> T): T = synchronized(this, f)
 
-    internal fun post(r: () -> Unit) = timer.execute { runCatching(r).onFailure { log("task: $it") } }
+    internal fun post(r: () -> Unit) { runCatching { timer.execute { runCatching(r).onFailure { log("task: $it") } } } }
 
     internal fun log(line: String) = logger(line)
 
