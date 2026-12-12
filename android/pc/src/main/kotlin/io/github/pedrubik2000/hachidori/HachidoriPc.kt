@@ -36,6 +36,9 @@ class HachidoriPc {
     var onPopupShown: (() -> Unit)? = null
     var onPopupHidden: (() -> Unit)? = null
     var onTapOutside: ((x: Double, y: Double) -> Unit)? = null
+    var onPopupBounds: ((java.awt.Rectangle) -> Unit)? = null
+    private var holder: java.awt.Panel? = null
+    private var viewport = java.awt.Dimension(1000, 700)
     var appAnki: ((JSONObject) -> JSONObject)? = null
         set(value) { field = value; hub?.appAnki = value }
     var scenePicture: (() -> ByteArray?)? = null
@@ -73,6 +76,11 @@ class HachidoriPc {
         h.onPopupShown = { setVisible(true) }
         h.onPopupGone = { setVisible(false) }
         h.onPopupTap = { x, y -> onTapOutside?.invoke(x, y) ?: hidePopup() }
+        h.onPopupBounds = { x, y, w, ht ->
+            val r = java.awt.Rectangle(x.toInt(), y.toInt(), Math.ceil(w).toInt(), Math.ceil(ht).toInt())
+            if (holder != null) SwingUtilities.invokeLater { popup.browser?.uiComponent?.setLocation(-r.x, -r.y) }
+            onPopupBounds?.invoke(r)
+        }
         val cef = PcCef.app(jcefDir, File(dataDir, "cef-cache"), listOf("--disable-gpu", "--autoplay-policy=no-user-gesture-required"))
         app = cef
         val bgServer = PcServer(extensionDir, h.bridge(bg, BACKGROUND_TAB, true), engine, ::result, log)
@@ -82,10 +90,13 @@ class HachidoriPc {
         val create = {
             bg.browser = bgClient.createBrowser(BACKGROUND_URL, true, false).also { it.createImmediately() }
             popup.browser = popupClient.createBrowser("about:blank", osrPopup, osrPopup).also { it.createImmediately() }
+            if (!osrPopup) holder = java.awt.Panel(null).apply {
+                add(popup.browser!!.uiComponent.apply { setBounds(0, 0, viewport.width, viewport.height) })
+            }
         }
         if (SwingUtilities.isEventDispatchThread()) create() else SwingUtilities.invokeAndWait(create)
         Runtime.getRuntime().addShutdownHook(hook)
-        if (osrPopup) resizePopup(1000, 700)
+        if (osrPopup) resizePopup(viewport.width, viewport.height)
         loadPopupPage()
         h.syncSettings()
     }
@@ -125,12 +136,18 @@ class HachidoriPc {
         if (url.startsWith("http://") || url.startsWith("https://")) runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
     }
 
-    fun popupComponent(): Component? = popup.browser?.uiComponent
+    fun popupComponent(): Component? = holder ?: popup.browser?.uiComponent
+
+    fun setViewport(width: Int, height: Int) {
+        viewport = java.awt.Dimension(width, height)
+        if (holder == null) resizePopup(width, height)
+        else SwingUtilities.invokeLater { popup.browser?.uiComponent?.setSize(width, height) }
+    }
 
     private fun setVisible(on: Boolean) {
         val was = visible
         visible = on
-        popup.browser?.uiComponent?.let { c -> SwingUtilities.invokeLater { c.isVisible = on } }
+        popupComponent()?.let { c -> SwingUtilities.invokeLater { c.isVisible = on } }
         if (on && !was) onPopupShown?.invoke()
         if (!on && was) onPopupHidden?.invoke()
     }

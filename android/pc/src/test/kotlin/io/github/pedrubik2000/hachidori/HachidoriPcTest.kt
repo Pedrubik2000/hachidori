@@ -75,6 +75,8 @@ class HachidoriPcTest {
         assertEquals(false, PcRemote(1).alive())
         val pc = HachidoriPc()
         pc.log = { log += it }
+        val bounds = java.util.concurrent.ConcurrentLinkedQueue<java.awt.Rectangle>()
+        pc.onPopupBounds = { bounds += it }
         var reply = ""
         try {
             pc.start(File(data, "app"), ext, remote, jcef, enable = true, app = "test")
@@ -96,6 +98,8 @@ class HachidoriPcTest {
             assertTrue(tapped, "the tap on the shown word sent hd_lookup from the popup page")
             assertTrue(host.any { it.endsWith("host") }, "the popup page holds the Hachidori host element")
             assertTrue(good(reply), "the engine replied with the entry for 食べる")
+            println("BOUNDS: ${bounds.lastOrNull()}")
+            assertTrue(bounds.any { it.width > 50 && it.height > 50 && it.x >= 0 && it.y >= 0 && it.x + it.width <= 1000 && it.y + it.height <= 700 }, "the popup box was reported inside the page")
         } finally {
             if (!Regex("\"dictionaryCount\":[1-9]").containsMatchIn(reply)) File("build/hachidori-pc-reply.txt").apply { parentFile.mkdirs() }.writeText(reply)
             pc.dispose()

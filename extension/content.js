@@ -32,6 +32,7 @@
   const HIGHLIGHT_NAME = "gsm-hoshidicts-match";
   const HOST_TAG = "hachidori-host";
   const POPUP_SHOWN_EVENT = "hachidori-popup-shown";
+  const POPUP_BOUNDS_EVENT = "hachidori-popup-bounds";
   const POPUP_HIDDEN_EVENT = "hachidori-popup-hidden";
   // More custom buttons (docs/user-scripts.md): a script button's press, which
   // the reader dispatches on the button, and a user script's request to run a
@@ -2271,6 +2272,17 @@
     // A new size, scale or toolbar edge can move the chooser's button.
     audio?.positionMenu(level);
     if (level !== rootLevel) reportChildPopups();
+    reportPopupBounds();
+  }
+
+  function reportPopupBounds() {
+    const rects = levels.filter(level => level.popup && !level.popup.hidden).map(level => level.popup.getBoundingClientRect());
+    if (rects.length === 0) return;
+    const left = Math.min(...rects.map(r => r.left));
+    const top = Math.min(...rects.map(r => r.top));
+    const width = Math.max(...rects.map(r => r.right)) - left;
+    const height = Math.max(...rects.map(r => r.bottom)) - top;
+    window.dispatchEvent(new CustomEvent(POPUP_BOUNDS_EVENT, { detail: { left, top, width, height } }));
   }
 
   function reportChildPopups() {

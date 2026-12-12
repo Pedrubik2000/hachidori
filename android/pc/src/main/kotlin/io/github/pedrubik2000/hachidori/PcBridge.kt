@@ -148,6 +148,8 @@ internal class PcBridge(private val hub: PcHub, private val view: PcPage, privat
 
     fun popupTap(x: Double, y: Double) { if (tab == POPUP_TAB) hub.post { hub.onPopupTap(x, y) } }
 
+    fun popupBounds(x: Double, y: Double, w: Double, h: Double) { if (tab == POPUP_TAB) hub.post { hub.onPopupBounds(x, y, w, h) } }
+
     fun popupHidden() { if (tab == POPUP_TAB) hub.post { hub.onPopupHidden() } }
 
     fun popupGone() { if (tab == POPUP_TAB) hub.post { hub.onPopupGone() } }

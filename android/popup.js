@@ -23,6 +23,10 @@
       HachidoriNative.popupShown();
     }
   });
+  addEventListener("hachidori-popup-bounds", ({ detail: b }) => {
+    const d = devicePixelRatio;
+    HachidoriNative.popupBounds?.(b.left * d, b.top * d, b.width * d, b.height * d);
+  });
   addEventListener("hachidori-popup-hidden", () => {
     shown = false;
     const g = gen;
