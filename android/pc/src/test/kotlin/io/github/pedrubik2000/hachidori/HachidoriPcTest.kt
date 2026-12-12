@@ -1,0 +1,73 @@
+package io.github.pedrubik2000.hachidori
+
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class HachidoriPcTest {
+    private val dll = File(System.getProperty("hachidori.dll").orEmpty())
+    private val zip = File(System.getProperty("hachidori.zipjp").orEmpty())
+    private val ext = File(System.getProperty("hachidori.ext").orEmpty())
+    private val jcef = File(System.getProperty("hachidori.jcef").orEmpty())
+
+    private val ask = "new Promise(r => chrome.runtime.sendMessage({type: 'hd_lookup', target: 'hoshidicts-offscreen', requestId: 'pc-test', text: '食べた', maxResults: 16, scanLength: 3}, rep => r(JSON.stringify(rep))))"
+
+    private fun ready() = dll.isFile && zip.isFile && File(ext, "manifest.json").isFile && jcef.path.isNotEmpty()
+
+    private fun store(data: File) = PcStore(File(data, "dicts"), dll, languages = File(ext, "vendor/languages")).also {
+        assertTrue(it.importZip(zip).getBoolean("success"))
+    }
+
+    @Test fun aForeignOriginCannotUseTheBridge() {
+        if (!ready()) { println("skipped: set HACHIDORI_DLL, HACHIDORI_ZIPJP, HACHIDORI_EXT, HACHIDORI_JCEF"); return }
+        val data = Files.createTempDirectory("hdorigin").toFile()
+        val hub = PcHub(File(data, "app"), ext, store(data), {}, {})
+        val page = object : PcPage { override fun eval(js: String) {} }
+        val server = PcServer(ext, hub.bridge(page, BACKGROUND_TAB, true), null, { _, _ -> }, {})
+        val args = org.json.JSONArray().put(org.json.JSONObject().put("url", HD_BASE + "background.html").put("frameId", 0).toString()).toString().toByteArray()
+        val url = "https://$HD_HOST/__hd/N/register"
+        assertEquals(403, server.answer(url, "POST", args, "https://evil.example").status)
+        assertEquals(403, server.answer("https://evil.example/__hd/N/register", "POST", args).status)
+        assertEquals(403, server.answer(url, "POST", args, "null").status)
+        assertTrue(hub.ctxs.isEmpty(), "a refused call registers nothing")
+        assertEquals(200, server.answer(url, "POST", args, "https://$CONTENT_HOST").status)
+        assertEquals(1, hub.ctxs.size)
+    }
+
+    @Test fun aTapOnAWordInThePopupLooksItUpAndTheReplyHasTheEntry() {
+        if (!ready()) { println("skipped: set HACHIDORI_DLL, HACHIDORI_ZIPJP, HACHIDORI_EXT, HACHIDORI_JCEF"); return }
+        val data = Files.createTempDirectory("hdpc").toFile()
+        val store = store(data)
+        store.call("hdw_reset", "[]")
+        val log = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val pc = HachidoriPc()
+        pc.log = { log += it }
+        var reply = ""
+        try {
+            pc.start(File(data, "app"), ext, store, jcef, enable = true, app = "test")
+            val deadline = System.currentTimeMillis() + 90_000
+            while (System.currentTimeMillis() < deadline && log.none { "from=3" in it && "type=hd_lookup" in it }) {
+                if (!pc.isShowing) pc.showPopup("食べた", 0, 40, 40, false)
+                Thread.sleep(1000)
+            }
+            val tapped = log.any { "from=3" in it && "type=hd_lookup" in it }
+            val host = pc.evaluateInPopupFrames("document.querySelector('hachidori-host') ? 'host' : 'none'", 5000)
+            fun good(r: String) = "食べる" in r && Regex("\"dictionaryCount\":[1-9]").containsMatchIn(r) && Regex("\"results\":\\[\\s*\\{").containsMatchIn(r)
+            while (System.currentTimeMillis() < deadline && !good(reply)) {
+                reply = pc.evaluateInPopupFrames(ask, 10000).joinToString()
+                if (!good(reply)) Thread.sleep(1500)
+            }
+            println("tapped=$tapped host=$host lookups=${log.count { it.startsWith("native hdw_lookup") }}")
+            if (!tapped) println("LOG: " + log.toList().takeLast(40).joinToString("\n"))
+            println("REPLY: " + reply.replace('\n', '|').take(300))
+            assertTrue(tapped, "the tap on the shown word sent hd_lookup from the popup page")
+            assertTrue(host.any { it.endsWith("host") }, "the popup page holds the Hachidori host element")
+            assertTrue(good(reply), "the engine replied with the entry for 食べる")
+        } finally {
+            if (!Regex("\"dictionaryCount\":[1-9]").containsMatchIn(reply)) File("build/hachidori-pc-reply.txt").apply { parentFile.mkdirs() }.writeText(reply)
+            pc.dispose()
+        }
+    }
+}

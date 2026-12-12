@@ -1,0 +1,199 @@
+package io.github.pedrubik2000.hachidori
+
+import org.cef.CefApp
+import org.cef.browser.CefBrowser
+import org.json.JSONObject
+import java.awt.Component
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.swing.SwingUtilities
+
+private const val POPUP_URL = "https://$CONTENT_HOST/android/popup.html"
+private const val BACKGROUND_URL = HD_BASE + "background.html"
+private const val CHAR_BOX = 24
+
+class HachidoriPc {
+    private var app: CefApp? = null
+    private var hub: PcHub? = null
+    private var engine: PcEngineHost? = null
+    private var launch: (() -> Unit)? = null
+    private val pool = Executors.newCachedThreadPool { Thread(it, "hachidori-bridge").apply { isDaemon = true } }
+    private val results = ConcurrentHashMap<String, CopyOnWriteArrayList<String>>()
+    private val bg = PcCefPage()
+    private val popup = PcCefPage()
+    @Volatile private var backgroundReady = false
+    private var popupPending = false
+    @Volatile private var popupLoaded = false
+    @Volatile private var visible = false
+    private var pendingShow: JSONObject? = null
+    private var flag: File? = null
+    private val hook = Thread({ dispose(direct = true) }, "hachidori-shutdown")
+
+    var onPopupShown: (() -> Unit)? = null
+    var onPopupHidden: (() -> Unit)? = null
+    var onTapOutside: ((x: Double, y: Double) -> Unit)? = null
+    var appAnki: ((JSONObject) -> JSONObject)? = null
+        set(value) { field = value; hub?.appAnki = value }
+
+    var log: (String) -> Unit = {}
+
+    var enabled: Boolean
+        get() = flag?.isFile == true
+        set(value) {
+            val f = flag ?: return
+            if (value) { f.parentFile.mkdirs(); f.writeText("1"); if (app == null) launch?.invoke() } else f.delete()
+            if (!value) hidePopup()
+        }
+
+    val isShowing: Boolean get() = visible
+
+    fun start(dataDir: File, extensionDir: File, store: PcStore, jcefDir: File = File(dataDir, "jcef-bundle"), osrPopup: Boolean = true, enable: Boolean? = null, app: String = "pc") {
+        flag = File(dataDir, "hachidori-enabled")
+        if (enable == true) { dataDir.mkdirs(); flag!!.writeText("1") }
+        launch = { launchNow(dataDir, extensionDir, store, jcefDir, osrPopup, "pc:" + (System.getenv("COMPUTERNAME") ?: "pc") + ":" + app) }
+        if (enabled) launch!!.invoke()
+    }
+
+    private fun launchNow(dataDir: File, extensionDir: File, store: PcStore, jcefDir: File, osrPopup: Boolean, by: String) {
+        val h = PcHub(dataDir, extensionDir, store, ::openUrl, { log(it) }, by)
+        hub = h
+        engine = PcEngineHost(store) { log(it) }
+        h.appAnki = appAnki
+        h.onPopupHidden = ::hideOverlay
+        h.onPopupShown = { setVisible(true) }
+        h.onPopupGone = { setVisible(false) }
+        h.onPopupTap = { x, y -> onTapOutside?.invoke(x, y) ?: hidePopup() }
+        val cef = PcCef.app(jcefDir, File(dataDir, "cef-cache"), listOf("--disable-gpu", "--autoplay-policy=no-user-gesture-required"))
+        app = cef
+        val bgServer = PcServer(extensionDir, h.bridge(bg, BACKGROUND_TAB, true), engine, ::result, log)
+        val popupServer = PcServer(extensionDir, h.bridge(popup, POPUP_TAB, false), null, ::result, log)
+        val bgClient = PcCef.client(cef, pool, bgServer, log, ::openUrl) { _, url -> if (url == BACKGROUND_URL) backgroundLoaded() }
+        val popupClient = PcCef.client(cef, pool, popupServer, log, ::openUrl) { _, url -> if (url == POPUP_URL) popupLoadedNow() }
+        val create = {
+            bg.browser = bgClient.createBrowser(BACKGROUND_URL, true, false).also { it.createImmediately() }
+            popup.browser = popupClient.createBrowser("about:blank", osrPopup, osrPopup).also { it.createImmediately() }
+        }
+        if (SwingUtilities.isEventDispatchThread()) create() else SwingUtilities.invokeAndWait(create)
+        Runtime.getRuntime().addShutdownHook(hook)
+        if (osrPopup) resizePopup(1000, 700)
+        loadPopupPage()
+        h.syncSettings()
+    }
+
+    private fun backgroundLoaded() {
+        backgroundReady = true
+        if (popupPending) popup.browser?.loadURL(POPUP_URL)
+        popupPending = false
+    }
+
+    private fun popupLoadedNow() {
+        val manifest = JSONObject(checkNotNull(hub).manifest)
+        val entry = manifest.getJSONArray("content_scripts").getJSONObject(0)
+        popup.eval(
+            "(()=>{if(window.__hdInjected)return;window.__hdInjected=1;for(const f of ${entry.getJSONArray("css")}){const l=document.createElement('link');l.rel='stylesheet';l.href='$HD_BASE'+f;document.head.appendChild(l)}" +
+                "for(const f of ${entry.getJSONArray("js")}){const s=document.createElement('script');s.src='$HD_BASE'+f;s.async=false;document.head.appendChild(s)}})()",
+        )
+        popupLoaded = true
+        pendingShow?.let { send(it) }
+        pendingShow = null
+    }
+
+    fun resizePopup(width: Int, height: Int) {
+        val browser = popup.browser ?: return
+        val osr = Class.forName("org.cef.browser.CefBrowserOsr")
+        if (!osr.isInstance(browser)) return
+        osr.getDeclaredField("browser_rect_").apply { isAccessible = true }.set(browser, java.awt.Rectangle(0, 0, width, height))
+        Class.forName("org.cef.browser.CefBrowser_N").getDeclaredMethod("wasResized", Int::class.java, Int::class.java)
+            .apply { isAccessible = true }.invoke(browser, width, height)
+    }
+
+    fun loadPopupPage() {
+        if (backgroundReady) popup.browser?.loadURL(POPUP_URL) else popupPending = true
+    }
+
+    private fun openUrl(url: String) {
+        if (url.startsWith("http://") || url.startsWith("https://")) runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+    }
+
+    fun popupComponent(): Component? = popup.browser?.uiComponent
+
+    private fun setVisible(on: Boolean) {
+        val was = visible
+        visible = on
+        popup.browser?.uiComponent?.let { c -> SwingUtilities.invokeLater { c.isVisible = on } }
+        if (on && !was) onPopupShown?.invoke()
+        if (!on && was) onPopupHidden?.invoke()
+    }
+
+    fun showPopup(sentence: String, offset: Int, x: Int, y: Int, dark: Boolean): Boolean {
+        if (!enabled || popup.browser == null || sentence.isEmpty() || offset !in sentence.indices) return false
+        val request = JSONObject().put("sentence", sentence).put("offset", offset).put("dark", dark)
+            .put("rect", JSONObject().put("left", x).put("top", y).put("width", CHAR_BOX).put("height", CHAR_BOX))
+        if (popupLoaded) send(request) else pendingShow = request.also { loadPopupPage() }
+        return true
+    }
+
+    private fun send(request: JSONObject) {
+        setVisible(true)
+        popup.eval("if(window.hdShowPopup)hdShowPopup($request);else HachidoriNative.popupGone()")
+    }
+
+    fun hidePopup() {
+        pendingShow = null
+        hideOverlay()
+    }
+
+    private fun hideOverlay() {
+        if (!visible) return
+        setVisible(false)
+        popup.eval("window.hdHidePopup&&hdHidePopup()")
+    }
+
+    private fun result(token: String, body: String) {
+        results[token.substringBefore('/')]?.add(body)
+    }
+
+    fun evaluateInPopupFrames(expression: String, timeoutMs: Long = 5000): List<String> {
+        val browser: CefBrowser = popup.browser ?: return emptyList()
+        val token = UUID.randomUUID().toString()
+        val out = CopyOnWriteArrayList<String>().also { results[token] = it }
+        val script = "(async()=>{let v;try{v=String(await ($expression))}catch(e){v='ERR '+e}" +
+            "const x=new XMLHttpRequest();x.open('POST','/__hd/R/$token',false);x.send(location.href+'\\n'+v)})()"
+        val ids = browser.frameIdentifiers.toList()
+        log("eval frames=${ids.map { browser.getFrameByIdentifier(it)?.url }}")
+        ids.forEach { browser.getFrameByIdentifier(it)?.executeJavaScript(script, HD_BASE, 0) }
+        val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (out.size < ids.size && System.nanoTime() < end) Thread.sleep(50)
+        results.remove(token)
+        return out.toList()
+    }
+
+    fun flush() { hub?.flush() }
+
+    fun dictionariesChanged() { hub?.dictionariesChanged() }
+
+    fun dispose() = dispose(direct = false)
+
+    private fun dispose(direct: Boolean) {
+        val cef = synchronized(this) { app.also { app = null } } ?: return
+        runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
+        hidePopup()
+        hub?.shutdown()
+        engine?.closeAll()
+        val close = {
+            popup.browser?.close(true)
+            bg.browser?.close(true)
+            cef.dispose()
+        }
+        if (direct || SwingUtilities.isEventDispatchThread()) close() else {
+            SwingUtilities.invokeLater(close)
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+            while (!PcCef.terminated && System.nanoTime() < end) Thread.sleep(100)
+        }
+        pool.shutdownNow()
+    }
+}
