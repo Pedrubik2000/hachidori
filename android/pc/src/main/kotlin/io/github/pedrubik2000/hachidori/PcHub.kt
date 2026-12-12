@@ -9,6 +9,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
+internal const val SETTINGS_TAB = 2
 internal const val POPUP_TAB = 3
 internal const val BACKGROUND_TAB = -1
 internal const val HD_HOST = "hachidori.appassets.androidplatform.net"

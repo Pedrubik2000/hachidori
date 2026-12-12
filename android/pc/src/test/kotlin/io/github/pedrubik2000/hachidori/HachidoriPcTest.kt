@@ -107,6 +107,16 @@ class HachidoriPcTest {
             pc.showPopup("食べた", 0, 40, 40, false)
             Thread.sleep(1500)
             assertEquals(false, darkNow(), "dark = false brings the light theme back")
+            assertTrue(pc.isShowing, "shown before Esc")
+            val canvas = pc.popupComponent()!!
+            val browser = (HachidoriPc::class.java.getDeclaredField("popup").apply { isAccessible = true }.get(pc) as PcCefPage).browser!!
+            val send = Class.forName("org.cef.browser.CefBrowser_N").getDeclaredMethod("sendKeyEvent", java.awt.event.KeyEvent::class.java).apply { isAccessible = true }
+            browser.setFocus(true)
+            for (id in listOf(java.awt.event.KeyEvent.KEY_PRESSED, java.awt.event.KeyEvent.KEY_RELEASED))
+                send.invoke(browser, java.awt.event.KeyEvent(canvas, id, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ESCAPE, java.awt.event.KeyEvent.CHAR_UNDEFINED))
+            val escEnd = System.currentTimeMillis() + 3000
+            while (pc.isShowing && System.currentTimeMillis() < escEnd) Thread.sleep(50)
+            assertEquals(false, pc.isShowing, "Esc inside the popup hides it")
         } finally {
             if (!Regex("\"dictionaryCount\":[1-9]").containsMatchIn(reply)) File("build/hachidori-pc-reply.txt").apply { parentFile.mkdirs() }.writeText(reply)
             pc.dispose()
