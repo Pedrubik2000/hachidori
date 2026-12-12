@@ -14,6 +14,7 @@ private const val IMPORT_REFUSED = """{"success":false,"title":"","termCount":0,
 
 class LocalBackend private constructor(context: Context, dir: File) : DictionaryBackend {
     private val dicts = DictionaryStore(dir)
+    private val settings = SettingsFile(File(dicts.dir.parentFile, "hachidori-settings.json"))
     private val stage = File(context.applicationContext.cacheDir, "hdw-stage").apply { deleteRecursively(); mkdirs() }
 
     init {
@@ -78,6 +79,7 @@ class LocalBackend private constructor(context: Context, dir: File) : Dictionary
     override fun call(fn: String, args: String): String {
         val a = JSONArray(args).let { j -> Array(j.length()) { j.getString(it) } }
         if (fn == OWNED) return owned(a)
+        if (fn == SETTINGS) return settings.merge(JSONObject(a.firstOrNull() ?: "{}")).toString()
         if (!resolved(fn, a)) {
             Log.w("Hachidori", "native $fn refused: path outside the stores")
             return if (fn == "hdw_import") IMPORT_REFUSED else ""

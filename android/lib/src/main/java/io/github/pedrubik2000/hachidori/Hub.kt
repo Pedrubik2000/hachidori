@@ -56,6 +56,9 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     private var nextScene = 0
     private val sceneWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
     private val ankiWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    private val settingsWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    private val seenSettings = AtomicFile(File(context.filesDir, "hachidori-settings-seen.json"))
+    private val settingsBy = android.os.Build.MODEL + ":" + context.packageName
 
     internal fun presetAnki(template: JSONObject): Boolean = locked {
         val old = store.optJSONObject("options") ?: JSONObject()
@@ -160,7 +163,52 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
 
     private val saver = Runnable { locked { write() } }
 
-    fun dictionariesChanged() = synchronized(dictLock) { dictionaryState() }
+    fun dictionariesChanged() {
+        synchronized(dictLock) { dictionaryState() }
+        syncSettings()
+    }
+
+    fun syncSettings() = settingsWorker.execute { runCatching { syncSettingsNow() }.onFailure { log("settings sync: $it") } }
+
+    private fun syncSettingsNow() {
+        if (linked()) return
+        val (opts, dicts) = locked { store.optJSONObject("options") to store.optJSONObject(DICTIONARY_STATE) }
+        val flat = SettingsNames.flatten(opts, dicts)
+        val seen = runCatching { JSONObject(String(seenSettings.readFully())) }.getOrNull()
+        val t = if (seen == null) opts?.optLong("revision") ?: 0 else System.currentTimeMillis()
+        val before = HachidoriSettings.exchange(backend)
+        val out = JSONObject()
+        for ((n, v) in flat) if (seen == null || !SettingsNames.same(seen.opt(n), v)) {
+            val value = if (n.startsWith("hd.d.")) SettingsNames.keepMissing(v, before.optJSONObject(n)?.opt("v")) else v
+            out.put(n, JSONObject().put("v", value).put("t", t).put("by", settingsBy))
+        }
+        val file = if (out.length() > 0) HachidoriSettings.exchange(backend, out) else before
+        val changes = file.keys().asSequence().map { it to file.getJSONObject(it).opt("v") }
+            .filter { (n, v) -> v != null && v != JSONObject.NULL && !SettingsNames.same(v, flat[n]) && !(n !in flat && seen?.has(n) == true) }.toMap()
+        val (o, d) = SettingsNames.apply(opts, dicts, changes)
+        val now = if ((o != null || d != null) && !SettingsNames.sameMaps(SettingsNames.flatten(o ?: opts, d ?: dicts), flat)) {
+            if (locked { store.opt("options") !== opts || store.opt(DICTIONARY_STATE) !== dicts }) return syncSettings()
+            File(appContext.filesDir, "hachidori-storage.before-settings-sync.json").takeUnless { it.exists() }?.let { f -> runCatching { f.writeText(locked { store.toString() }) } }
+            val applied = d?.let { synchronized(dictLock) { backend.apply(it) } }
+            val ok = locked {
+                if (store.opt("options") !== opts || store.opt(DICTIONARY_STATE) !== dicts) return@locked false
+                val c = JSONObject()
+                fun swap(k: String, v: JSONObject) { c.put(k, JSONObject().put("newValue", v).apply { store.opt(k)?.let { put("oldValue", it) } }); store.put(k, v) }
+                o?.let { swap("options", it) }
+                applied?.let { swap(DICTIONARY_STATE, it) }
+                changed(-1, c)
+                true
+            }
+            if (!ok) {
+                if (applied != null) locked { store.optJSONObject(DICTIONARY_STATE) }?.let { synchronized(dictLock) { backend.apply(it) } }
+                return syncSettings()
+            }
+            log("settings sync: took ${changes.keys}")
+            SettingsNames.flatten(o ?: opts, applied ?: dicts)
+        } else flat
+        val w = seenSettings.startWrite()
+        try { w.write(JSONObject(now).toString().toByteArray()); seenSettings.finishWrite(w) } catch (e: java.io.IOException) { seenSettings.failWrite(w); log("settings sync: seen file not written: $e") }
+    }
 
     fun flush() {
         main.removeCallbacks(saver)
@@ -337,6 +385,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
                     store.put(k, new)
                 }
                 changed(from, changes)
+                if (changes.has("options") || changes.has(DICTIONARY_STATE)) syncSettings()
                 true
             }
         }

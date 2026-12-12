@@ -127,6 +127,7 @@ class Hachidori private constructor(context: Context) {
             it.onPopupShown = { setPopupVisible(true) }
             it.onPopupGone = { setPopupVisible(false) }
             it.onPopupTap = { x, y -> popup?.let { p -> onTap(p, x.toFloat(), y.toFloat()) } }
+            it.syncSettings()
         }
     }
 

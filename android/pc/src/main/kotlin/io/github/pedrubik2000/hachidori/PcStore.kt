@@ -18,6 +18,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
     private var swapped = false
 
     private val dicts = DictionaryStore(dir.absoluteFile)
+    private val settings = SettingsFile(File(dicts.dir.parentFile, "hachidori-settings.json"))
     private val root = dicts.dir.canonicalFile.toPath()
 
     init {
@@ -74,6 +75,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
 
     fun call(fn: String, args: String): String {
         val a = JSONArray(args).let { j -> Array(j.length()) { j.getString(it) } }
+        if (fn == SETTINGS) return settings(JSONObject(a.firstOrNull() ?: "{}")).toString()
         if (!resolved(fn, a)) return if (fn == "hdw_import") IMPORT_REFUSED else ""
         return synchronized(NativeEngine) {
             val args = Array(a.size) { a[it].toByteArray(Charsets.UTF_8) }
@@ -96,6 +98,8 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
     }
 
     private fun forget(path: String) = session.removeIf { (f, x) -> f == "hdw_add_dict" && String(x[0], Charsets.UTF_8) == path }
+
+    fun settings(theirs: JSONObject): JSONObject = settings.merge(theirs)
 
     fun media(dictionary: String, path: String): ByteArray? = synchronized(NativeEngine) {
         loadAll()
@@ -241,6 +245,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             "setEnabled" -> setEnabled(m.getString("folder"), m.getBoolean("on")).toString()
             "setOrder" -> setOrder(m.getJSONArray("folders").let { a -> List(a.length()) { a.getString(it) } }).toString()
             "list" -> JSONArray(dicts.entries()).toString()
+            "settings" -> settings(m.optJSONObject("s") ?: JSONObject()).toString()
             "call" -> call(m.getString("fn"), m.getString("a"))
             "fs" -> fs(m.getString("op"), m.optString("a"), m.optString("b"), m.optString("c"))
             "state" -> state(m.optString("s").takeIf { it.isNotEmpty() }?.let(::JSONObject))?.toString().orEmpty()
