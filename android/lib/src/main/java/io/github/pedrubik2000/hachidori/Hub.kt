@@ -172,13 +172,18 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
 
     private fun syncSettingsNow() {
         if (linked()) return
-        val (opts, dicts) = locked { store.optJSONObject("options") to store.optJSONObject(DICTIONARY_STATE) }
-        val flat = SettingsNames.flatten(opts, dicts)
+        val (opts, dicts, sel) = locked { Triple(store.optJSONObject("options"), store.optJSONObject(DICTIONARY_STATE), store.optJSONObject(SettingsNames.SELECTION)) }
+        val base = SettingsNames.flatten(opts, dicts)
+        val flat = SettingsNames.withActive(base, sel)
         val seen = runCatching { JSONObject(String(seenSettings.readFully())) }.getOrNull()
         val t = if (seen == null) 0L else System.currentTimeMillis()
         val before = HachidoriSettings.exchange(backend)
         val out = JSONObject()
-        for ((n, v) in flat) if (if (seen == null) !before.has(n) else !SettingsNames.same(seen.opt(n), v)) {
+        for ((n, v) in flat) if (when {
+            n == SettingsNames.ACTIVE -> seen?.has(n) == true && !SettingsNames.same(seen.opt(n), v)
+            seen == null -> !before.has(n)
+            else -> !SettingsNames.same(seen.opt(n), v)
+        }) {
             val value = if (n.startsWith("hd.d.")) SettingsNames.keepMissing(v, before.optJSONObject(n)?.opt("v")) else v
             out.put(n, JSONObject().put("v", value).put("t", t).put("by", settingsBy))
         }
@@ -186,16 +191,18 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
         val changes = file.keys().asSequence().map { it to file.getJSONObject(it).opt("v") }
             .filter { (n, v) -> v != null && v != JSONObject.NULL && !SettingsNames.same(v, flat[n]) && !(n !in flat && seen?.has(n) == true) }.toMap()
         val (o, d) = SettingsNames.apply(opts, dicts, changes)
-        val now = if ((o != null || d != null) && !SettingsNames.sameMaps(SettingsNames.flatten(o ?: opts, d ?: dicts), flat)) {
-            if (locked { store.opt("options") !== opts || store.opt(DICTIONARY_STATE) !== dicts }) return syncSettings()
+        val s = SettingsNames.select(o ?: opts, sel, changes[SettingsNames.ACTIVE])
+        val now = if (s != null || (o != null || d != null) && !SettingsNames.sameMaps(SettingsNames.flatten(o ?: opts, d ?: dicts), base)) {
+            if (locked { store.opt("options") !== opts || store.opt(DICTIONARY_STATE) !== dicts || store.opt(SettingsNames.SELECTION) !== sel }) return syncSettings()
             File(appContext.filesDir, "hachidori-storage.before-settings-sync.json").takeUnless { it.exists() }?.let { f -> runCatching { f.writeText(locked { store.toString() }) } }
             val applied = d?.let { synchronized(dictLock) { backend.apply(it) } }
             val ok = locked {
-                if (store.opt("options") !== opts || store.opt(DICTIONARY_STATE) !== dicts) return@locked false
+                if (store.opt("options") !== opts || store.opt(DICTIONARY_STATE) !== dicts || store.opt(SettingsNames.SELECTION) !== sel) return@locked false
                 val c = JSONObject()
                 fun swap(k: String, v: JSONObject) { c.put(k, JSONObject().put("newValue", v).apply { store.opt(k)?.let { put("oldValue", it) } }); store.put(k, v) }
                 o?.let { swap("options", it) }
                 applied?.let { swap(DICTIONARY_STATE, it) }
+                s?.let { swap(SettingsNames.SELECTION, it) }
                 changed(-1, c)
                 true
             }
@@ -204,7 +211,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
                 return syncSettings()
             }
             log("settings sync: took ${changes.keys}")
-            SettingsNames.flatten(o ?: opts, applied ?: dicts)
+            SettingsNames.withActive(SettingsNames.flatten(o ?: opts, applied ?: dicts), s ?: sel)
         } else flat
         val w = seenSettings.startWrite()
         try { w.write(JSONObject(now).toString().toByteArray()); seenSettings.finishWrite(w) } catch (e: java.io.IOException) { seenSettings.failWrite(w); log("settings sync: seen file not written: $e") }
@@ -385,7 +392,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
                     store.put(k, new)
                 }
                 changed(from, changes)
-                if (changes.has("options") || changes.has(DICTIONARY_STATE)) syncSettings()
+                if (changes.has("options") || changes.has(DICTIONARY_STATE) || changes.has(SettingsNames.SELECTION)) syncSettings()
                 true
             }
         }

@@ -100,7 +100,7 @@ internal class PcBridge(private val hub: PcHub, private val view: PcPage, privat
                 hub.store.put(k, new)
             }
             hub.changed(from, changes)
-            if (changes.has("options") || changes.has(DICTIONARY_STATE)) hub.syncSettings()
+            if (changes.has("options") || changes.has(DICTIONARY_STATE) || changes.has(SettingsNames.SELECTION)) hub.syncSettings()
             true
         }
     }

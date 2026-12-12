@@ -14,6 +14,19 @@ object SettingsNames {
     private val MACHINE = setOf("keybinds", "useLessRamByDefault", "lowMemoryMode", "dictionaryEntryStorage", "dictionaryIndexStorage", "sharing")
     private val SKIP = setOf("revision", "profiles", "anki")
     const val JA = "ja"
+    const val ACTIVE = "local.activeProfile"
+    const val SELECTION = "languageSelection"
+
+    fun withActive(flat: Map<String, Any>, selection: JSONObject?): Map<String, Any> =
+        selection?.optString("activeProfileId")?.takeIf { it.isNotEmpty() }?.let { flat + (ACTIVE to it) } ?: flat
+
+    fun select(options: JSONObject?, selection: JSONObject?, id: Any?): JSONObject? {
+        val want = id as? String ?: return null
+        if (profiles(options)?.any { it.optString("id") == want } != true) return null
+        if (selection?.optString("activeProfileId") == want) return null
+        val s = selection?.let { JSONObject(it.toString()) } ?: JSONObject()
+        return s.put("activeProfileId", want).put("revision", s.optLong("revision", 0) + 1)
+    }
 
     private fun profiles(o: JSONObject?) = o?.optJSONArray("profiles")?.let { a -> List(a.length()) { a.getJSONObject(it) } }
 
