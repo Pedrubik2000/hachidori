@@ -59,5 +59,6 @@ internal class PcSettingsSync(private val hub: PcHub, private val seenSettings: 
         } else flat
         val w = seenSettings.startWrite()
         try { w.write(JSONObject(now).toString().toByteArray()); seenSettings.finishWrite(w) } catch (e: java.io.IOException) { seenSettings.failWrite(w); hub.log("settings sync: seen file not written: $e") }
+        if (o !== o0) hub.syncSettings()
     }
 }

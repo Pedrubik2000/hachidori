@@ -217,6 +217,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
         } else flat
         val w = seenSettings.startWrite()
         try { w.write(JSONObject(now).toString().toByteArray()); seenSettings.finishWrite(w) } catch (e: java.io.IOException) { seenSettings.failWrite(w); log("settings sync: seen file not written: $e") }
+        if (o !== o0) syncSettings()
     }
 
     fun flush() {

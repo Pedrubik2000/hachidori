@@ -28,10 +28,12 @@ class WordAudioTest {
         val tts = JSONObject().put("id", "mine").put("type", "custom").put("enabled", true).put("url", "https://a/{term}").put("voice", "")
         val multi = JSONObject().put("profiles", JSONArray()
             .put(JSONObject().put("id", "ja").put("settings", JSONObject().put("audioSources", JSONArray().put(tts))))
-            .put(JSONObject().put("id", "en")))
+            .put(JSONObject().put("id", "en").put("language", "en")))
         val both = SettingsNames.withWordAudio(multi, url)!!.getJSONArray("profiles")
         assertEquals(listOf(SettingsNames.WORD_AUDIO_ID, "mine"), sources(both.getJSONObject(0).getJSONObject("settings")).map { it.getString("id") })
-        assertEquals(url, sources(both.getJSONObject(1).getJSONObject("settings"))[0].getString("url"))
+        assertNull(both.getJSONObject(1).optJSONObject("settings")?.optJSONArray("audioSources"), "an English profile keeps its own sources")
+        val edited = JSONObject(once.toString()).also { sources(it)[0].put("url", "http://192.168.0.65:5050/?term={term}") }
+        assertNull(SettingsNames.withWordAudio(edited, url), "his own URL on our entry stays")
     }
 
     @Test fun aPcSyncPutsItInHachidoriAndInTheSettingsFile() {
@@ -51,7 +53,8 @@ class WordAudioTest {
         val seen = AtomicFile(File(dir, "seen.json"))
         PcSettingsSync(hub, seen, dir, "pc").run()
         assertEquals(url, sources(hub.locked { hub.store.getJSONObject("options") })[0].getString("url"))
-        PcSettingsSync(hub, seen, dir, "pc").run()
+        val end = System.currentTimeMillis() + 5000
+        while (!file.all().has("hd.p.ja.audioSources") && System.currentTimeMillis() < end) Thread.sleep(50)
         val synced = file.all().getJSONObject("hd.p.ja.audioSources").getJSONArray("v")
         assertEquals(url, synced.getJSONObject(0).getString("url"))
         hub.shutdown()
