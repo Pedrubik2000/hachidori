@@ -54,7 +54,7 @@
     tap(document.body, 1, 1);
   };
 
-  window.hdShowPopup = async ({ sentence, offset, rect, dark }) => {
+  window.hdShowPopup = async ({ sentence, offset, rect, dark, square }) => {
     const g = ++gen;
     clearTimeout(waiting);
     clearTimeout(hiding);
@@ -64,6 +64,7 @@
       return;
     }
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    document.documentElement.style.setProperty("--gsm-hoshidicts-popup-radius", square ? "0" : null);
     const deadline = Date.now() + 15000;
     while (!window.HDReaderReady) {
       await sleep(50);

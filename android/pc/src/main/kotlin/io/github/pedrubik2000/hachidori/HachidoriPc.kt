@@ -2,6 +2,7 @@ package io.github.pedrubik2000.hachidori
 
 import org.cef.CefApp
 import org.cef.browser.CefBrowser
+import org.json.JSONArray
 import org.json.JSONObject
 import java.awt.Component
 import java.io.File
@@ -29,6 +30,7 @@ class HachidoriPc {
     private var popupPending = false
     @Volatile private var popupLoaded = false
     @Volatile private var visible = false
+    @Volatile private var schemeDark: Boolean? = null
     private var pendingShow: JSONObject? = null
     private var flag: File? = null
     private val hook = Thread({ dispose(direct = true) }, "hachidori-shutdown")
@@ -154,7 +156,7 @@ class HachidoriPc {
 
     fun showPopup(sentence: String, offset: Int, x: Int, y: Int, dark: Boolean): Boolean {
         if (!enabled || popup.browser == null || sentence.isEmpty() || offset !in sentence.indices) return false
-        val request = JSONObject().put("sentence", sentence).put("offset", offset).put("dark", dark)
+        val request = JSONObject().put("sentence", sentence).put("offset", offset).put("dark", dark).put("square", holder != null)
             .put("rect", JSONObject().put("left", x).put("top", y).put("width", CHAR_BOX).put("height", CHAR_BOX))
         if (popupLoaded) send(request) else pendingShow = request.also { loadPopupPage() }
         return true
@@ -162,7 +164,16 @@ class HachidoriPc {
 
     private fun send(request: JSONObject) {
         setVisible(true)
-        popup.eval("if(window.hdShowPopup)hdShowPopup($request);else HachidoriNative.popupGone()")
+        val show = { popup.eval("if(window.hdShowPopup)hdShowPopup($request);else HachidoriNative.popupGone()") }
+        val dark = request.getBoolean("dark")
+        val client = popup.browser?.devToolsClient
+        if (dark == schemeDark || client == null) return show()
+        schemeDark = dark
+        val features = JSONObject().put("features", JSONArray().put(JSONObject().put("name", "prefers-color-scheme").put("value", if (dark) "dark" else "light")))
+        client.executeDevToolsMethod("Emulation.setEmulatedMedia", features.toString()).whenComplete { _, e ->
+            if (e != null) { schemeDark = null; log("color scheme: $e") }
+            show()
+        }
     }
 
     fun hidePopup() {

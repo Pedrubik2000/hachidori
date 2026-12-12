@@ -100,6 +100,13 @@ class HachidoriPcTest {
             assertTrue(good(reply), "the engine replied with the entry for 食べる")
             println("BOUNDS: ${bounds.lastOrNull()}")
             assertTrue(bounds.any { it.width > 50 && it.height > 50 && it.x >= 0 && it.y >= 0 && it.x + it.width <= 1000 && it.y + it.height <= 700 }, "the popup box was reported inside the page")
+            fun darkNow() = pc.evaluateInPopupFrames("matchMedia('(prefers-color-scheme: dark)').matches", 5000).any { it.endsWith("true") }
+            pc.showPopup("食べた", 0, 40, 40, true)
+            Thread.sleep(1500)
+            assertTrue(darkNow(), "dark = true makes the popup page dark")
+            pc.showPopup("食べた", 0, 40, 40, false)
+            Thread.sleep(1500)
+            assertEquals(false, darkNow(), "dark = false brings the light theme back")
         } finally {
             if (!Regex("\"dictionaryCount\":[1-9]").containsMatchIn(reply)) File("build/hachidori-pc-reply.txt").apply { parentFile.mkdirs() }.writeText(reply)
             pc.dispose()

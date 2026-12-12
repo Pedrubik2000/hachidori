@@ -1156,7 +1156,7 @@ html[data-hoshidicts-theme="girlypop"],
   box-sizing: border-box;
   padding: 0;
   border: 1px solid var(--hoshidicts-border-strong);
-  border-radius: 14px;
+  border-radius: var(--gsm-hoshidicts-popup-radius, 14px);
   background: var(--hoshidicts-popup-background);
   /* Backdrop filters change Chromium's page text antialiasing, including
      blur on the minimum supported Chrome. Keep them opt-in through CSS. */
