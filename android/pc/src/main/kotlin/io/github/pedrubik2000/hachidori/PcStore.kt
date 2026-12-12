@@ -296,7 +296,9 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         internal val REPLAY = setOf("hdw_init_storage", "hdw_add_dict", "hdw_set_dict_order", "hdw_language_load")
         private val SESSION = setOf("hdw_reset", "hdw_init_storage", "hdw_add_dict", "hdw_remove_dict", "hdw_set_dict_order", "hdw_import", "hdw_language_load")
 
-        fun defaultDir(): File = File(System.getenv("APPDATA")?.takeIf { it.isNotBlank() } ?: System.getProperty("user.home"), "kumapie/dictionaries")
+        private fun home(): File = File(System.getenv("APPDATA")?.takeIf { it.isNotBlank() } ?: System.getProperty("user.home"), "kumapie")
+        fun defaultDir(): File = File(home(), "dictionaries")
+        fun dictionariesDir(): File = File(home(), "files/yomitan")
         private const val IMPORT_REFUSED = """{"success":false,"title":"","termCount":0,"metaCount":0,"frequencyCount":0,"pitchCount":0,"kanjiCount":0,"mediaCount":0,"skippedRecordCount":0,"unresolvedRedirectCount":0,"missingResourceCount":0,"unreadableResourceCount":0,"error":"path refused"}"""
     }
 }
