@@ -175,10 +175,10 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
         val (opts, dicts) = locked { store.optJSONObject("options") to store.optJSONObject(DICTIONARY_STATE) }
         val flat = SettingsNames.flatten(opts, dicts)
         val seen = runCatching { JSONObject(String(seenSettings.readFully())) }.getOrNull()
-        val t = if (seen == null) opts?.optLong("revision") ?: 0 else System.currentTimeMillis()
+        val t = if (seen == null) 0L else System.currentTimeMillis()
         val before = HachidoriSettings.exchange(backend)
         val out = JSONObject()
-        for ((n, v) in flat) if (seen == null || !SettingsNames.same(seen.opt(n), v)) {
+        for ((n, v) in flat) if (if (seen == null) !before.has(n) else !SettingsNames.same(seen.opt(n), v)) {
             val value = if (n.startsWith("hd.d.")) SettingsNames.keepMissing(v, before.optJSONObject(n)?.opt("v")) else v
             out.put(n, JSONObject().put("v", value).put("t", t).put("by", settingsBy))
         }
