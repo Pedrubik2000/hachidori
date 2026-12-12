@@ -3246,6 +3246,7 @@
       level.popup?.remove();
     }
     reportChildPopups();
+    reportPopupBounds();
     // Removing a pane can uncover surviving fallback source paint.
     highlighter?.refresh();
     if (restoreFocus && focused && source?.isConnected) source.focus({ preventScroll: true });
