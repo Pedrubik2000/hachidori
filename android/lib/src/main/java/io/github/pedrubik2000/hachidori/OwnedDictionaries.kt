@@ -9,7 +9,9 @@ import java.util.UUID
 const val OWNED = "hdw_owned"
 
 object OwnedDictionaries {
-    private fun ask(backend: DictionaryBackend, vararg a: String) = backend.call(OWNED, JSONArray(a.toList()).toString())
+    private fun ask(backend: DictionaryBackend, vararg a: String) = backend.call(OWNED, JSONArray(a.toList()).toString()).also {
+        if (it.startsWith("!native-error:")) throw java.io.IOException("owner store: ${it.removePrefix("!native-error:")}")
+    }
 
     fun import(backend: DictionaryBackend, zip: File, owner: String, key: String): JSONObject {
         val name = "/owned-${UUID.randomUUID()}.zip"
