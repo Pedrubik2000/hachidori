@@ -241,6 +241,10 @@ class Hachidori private constructor(context: Context) {
         hub?.flush()
     }
 
+    fun dictionariesChanged() {
+        hub?.dictionariesChanged()
+    }
+
     fun showPopup(sentence: String, offset: Int, rectOnScreen: Rect, dark: Boolean): Boolean {
         val view = popup ?: return false
         if (sentence.isEmpty() || offset !in sentence.indices) return false

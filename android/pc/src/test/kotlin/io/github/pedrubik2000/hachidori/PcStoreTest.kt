@@ -79,6 +79,11 @@ class PcStoreTest {
         fun titles(s: JSONObject?) = s!!.getJSONArray("dictionaries").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("title") } }
         val state = store.state(null)
         assertEquals(listOf("大辞林テスト", "Media Test"), titles(state))
+        val jpId = state!!.getJSONArray("dictionaries").getJSONObject(0).getString("id")
+        val withProfiles = JSONObject(state.toString()).put("profiles", JSONObject().put("ja", JSONObject().put("groups", JSONArray())
+            .put("dictionaries", JSONArray().put(JSONObject().put("id", jpId).put("enabled", true)))))
+        val joined = store.state(withProfiles)!!.getJSONObject("profiles").getJSONObject("ja").getJSONArray("dictionaries")
+        assertEquals(listOf(jpId, state.getJSONArray("dictionaries").getJSONObject(1).getString("id")), (0 until joined.length()).map { joined.getJSONObject(it).getString("id") }, "an owned dictionary joins its language's profile")
         val onlyJp = JSONObject(state.toString()).put("dictionaries", JSONArray().put(state!!.getJSONArray("dictionaries").getJSONObject(0))).put("revision", 9)
         store.apply(onlyJp)
         assertEquals(listOf("大辞林テスト", "Media Test"), JSONArray(list.readText()).let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("title") } })

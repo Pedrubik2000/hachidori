@@ -160,6 +160,8 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
 
     private val saver = Runnable { locked { write() } }
 
+    fun dictionariesChanged() = synchronized(dictLock) { dictionaryState() }
+
     fun flush() {
         main.removeCallbacks(saver)
         locked { write() }

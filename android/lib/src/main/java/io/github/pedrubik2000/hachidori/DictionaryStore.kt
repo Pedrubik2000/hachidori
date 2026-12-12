@@ -141,7 +141,17 @@ internal class DictionaryStore(val dir: File) {
         val same = stored != null && old.size == next.size && rows(stored.optJSONArray("dictionaries")).let { a ->
             next.indices.all { i -> a[i].let { it.optString("path") == next[i].optString("path") && it.optBoolean("enabled") == next[i].optBoolean("enabled") && it.optString("id") == next[i].optString("id") && it.optLong("termCount") == next[i].optLong("termCount") } }
         }
-        if (same) return stored
+        val profileMap = stored?.optJSONObject("profiles")?.let { JSONObject(it.toString()) }
+        val owners = load().filter(::owned).associateBy { ROOT + it.getString("folder") }
+        var joined = false
+        if (profileMap != null) for (r in next) {
+            val e = owners[r.optString("path")] ?: continue
+            val list = profileMap.optJSONObject(e.optString("lang", "ja").ifEmpty { "ja" })?.optJSONArray("dictionaries") ?: continue
+            if ((0 until list.length()).none { list.optJSONObject(it)?.optString("id") == r.optString("id") }) {
+                list.put(JSONObject().put("id", r.optString("id")).put("enabled", true)); joined = true
+            }
+        }
+        if (same && !joined) return stored
         run {
             val nextByPath = next.associateBy { it.optString("path") }
             val missing = old.keys.filter { it !in nextByPath }
@@ -151,6 +161,7 @@ internal class DictionaryStore(val dir: File) {
         }
         if (profiles) Log.w("Hachidori", "dictionaryState has profiles: the dictionary set is synced, enabled flags and profile membership are not")
         val out = JSONObject(stored?.toString() ?: """{"schemaVersion":1,"revision":-1,"groups":[]}""")
+        if (joined) out.put("profiles", profileMap)
         return out.put("dictionaries", JSONArray(next)).put("revision", out.optLong("revision", -1) + 1)
     }
 
