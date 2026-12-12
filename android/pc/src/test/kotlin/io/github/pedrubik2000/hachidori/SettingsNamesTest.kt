@@ -20,6 +20,8 @@ class SettingsNamesTest {
         assertEquals(2, all.getJSONObject("y").getInt("v"))
         assertFalse(all.has("z"))
         assertEquals(9, f.merge(JSONObject().put("x", e(9, 10, "b"))).getJSONObject("x").getInt("v"), "a tie goes to the larger device name")
+        f.merge(JSONObject().put("seed", e(1, 0, "a")))
+        assertEquals(1, f.merge(JSONObject().put("seed", e(2, 0, "z"))).getJSONObject("seed").getInt("v"), "a first seed never replaces a name")
     }
 
     @Test fun aSingleProfileRecordTravelsWithoutItsMachineKeys() {

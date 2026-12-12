@@ -26,6 +26,6 @@ class SettingsFile(private val file: File) {
 
     companion object {
         fun newer(b: JSONObject, a: JSONObject): Boolean =
-            b.getLong("t") > a.optLong("t") || b.getLong("t") == a.optLong("t") && b.optString("by") > a.optString("by")
+            b.getLong("t") > a.optLong("t") || b.getLong("t") == a.optLong("t") && b.getLong("t") != 0L && b.optString("by") > a.optString("by")
     }
 }
