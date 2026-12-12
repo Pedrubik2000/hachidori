@@ -2,7 +2,7 @@ package io.github.pedrubik2000.hachidori
 
 import java.util.concurrent.ConcurrentHashMap
 
-internal class PcEngineHost(private val store: PcStore, private val log: (String) -> Unit) {
+internal class PcEngineHost(private val store: PcBackend, private val log: (String) -> Unit) {
     private class Stream(val path: String, val write: Boolean)
 
     private val streams = ConcurrentHashMap<Int, Stream>()

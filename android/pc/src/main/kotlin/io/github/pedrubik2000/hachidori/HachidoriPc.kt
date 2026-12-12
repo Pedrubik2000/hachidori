@@ -55,14 +55,14 @@ class HachidoriPc {
 
     val isShowing: Boolean get() = visible
 
-    fun start(dataDir: File, extensionDir: File, store: PcStore, jcefDir: File = File(dataDir, "jcef-bundle"), osrPopup: Boolean = true, enable: Boolean? = null, app: String = "pc") {
+    fun start(dataDir: File, extensionDir: File, store: PcBackend, jcefDir: File = File(dataDir, "jcef-bundle"), osrPopup: Boolean = true, enable: Boolean? = null, app: String = "pc") {
         flag = File(dataDir, "hachidori-enabled")
         if (enable == true) { dataDir.mkdirs(); flag!!.writeText("1") }
         launch = { launchNow(dataDir, extensionDir, store, jcefDir, osrPopup, "pc:" + (System.getenv("COMPUTERNAME") ?: "pc") + ":" + app) }
         if (enabled) launch!!.invoke()
     }
 
-    private fun launchNow(dataDir: File, extensionDir: File, store: PcStore, jcefDir: File, osrPopup: Boolean, by: String) {
+    private fun launchNow(dataDir: File, extensionDir: File, store: PcBackend, jcefDir: File, osrPopup: Boolean, by: String) {
         val h = PcHub(dataDir, extensionDir, store, ::openUrl, { log(it) }, by)
         hub = h
         engine = PcEngineHost(store) { log(it) }

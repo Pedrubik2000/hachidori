@@ -12,7 +12,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
 
-class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteFile.parentFile, "hdw-stage"), private val languages: File? = null) {
+class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteFile.parentFile, "hdw-stage"), private val languages: File? = null) : PcBackend {
     private var loaded: String? = null
     private val session = mutableListOf<Pair<String, Array<ByteArray>>>()
     private var swapped = false
@@ -73,7 +73,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         }
     }
 
-    fun call(fn: String, args: String): String {
+    override fun call(fn: String, args: String): String {
         val a = JSONArray(args).let { j -> Array(j.length()) { j.getString(it) } }
         if (fn == SETTINGS) return settings(JSONObject(a.firstOrNull() ?: "{}")).toString()
         if (!resolved(fn, a)) return if (fn == "hdw_import") IMPORT_REFUSED else ""
@@ -116,13 +116,13 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
         return report
     }
 
-    fun state(stored: JSONObject?) = dicts.state(stored)
+    override fun state(stored: JSONObject?) = dicts.state(stored)
 
-    fun apply(state: JSONObject) = dicts.apply(state)
+    override fun apply(state: JSONObject) = dicts.apply(state)
 
-    fun clearVisible() = dicts.clearVisible()
+    override fun clearVisible() = dicts.clearVisible()
 
-    fun fs(op: String, a: String, b: String, c: String): String = try {
+    override fun fs(op: String, a: String, b: String, c: String): String = try {
         "ok:" + run(op, a, b, c)
     } catch (e: FileNotFoundException) {
         "err:ENOENT"

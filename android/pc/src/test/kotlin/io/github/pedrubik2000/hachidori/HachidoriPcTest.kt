@@ -69,11 +69,15 @@ class HachidoriPcTest {
         val store = store(data)
         store.call("hdw_reset", "[]")
         val log = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val server = store.serve(0)
+        val remote = PcRemote(server.address.port)
+        assertTrue(remote.alive(), "the served store answers")
+        assertEquals(false, PcRemote(1).alive())
         val pc = HachidoriPc()
         pc.log = { log += it }
         var reply = ""
         try {
-            pc.start(File(data, "app"), ext, store, jcef, enable = true, app = "test")
+            pc.start(File(data, "app"), ext, remote, jcef, enable = true, app = "test")
             val deadline = System.currentTimeMillis() + 90_000
             while (System.currentTimeMillis() < deadline && log.none { "from=3" in it && "type=hd_lookup" in it }) {
                 if (!pc.isShowing) pc.showPopup("食べた", 0, 40, 40, false)
@@ -95,6 +99,7 @@ class HachidoriPcTest {
         } finally {
             if (!Regex("\"dictionaryCount\":[1-9]").containsMatchIn(reply)) File("build/hachidori-pc-reply.txt").apply { parentFile.mkdirs() }.writeText(reply)
             pc.dispose()
+            server.stop(0)
         }
     }
 }

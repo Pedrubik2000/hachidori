@@ -20,7 +20,7 @@ interface PcPage {
     fun eval(js: String)
 }
 
-internal class PcHub(private val dataDir: File, extensionDir: File, internal val backend: PcStore, internal val open: (String) -> Unit, private val logger: (String) -> Unit, private val by: String = "pc") {
+internal class PcHub(private val dataDir: File, extensionDir: File, internal val backend: PcBackend, internal val open: (String) -> Unit, private val logger: (String) -> Unit, private val by: String = "pc") {
     internal class Ctx(val id: Int, val view: PcPage, val tabId: Int, val page: Boolean, val url: String, val frameId: Int, val tabUrl: String)
     private class Request(val sender: Int, val targets: MutableSet<Int>, var listeners: Boolean = false)
     private class Port(val connector: Int, val receivers: MutableSet<Int>)
