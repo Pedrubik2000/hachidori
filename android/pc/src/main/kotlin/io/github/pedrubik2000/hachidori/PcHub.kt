@@ -43,6 +43,7 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
     internal val dictLock = Any()
     private var reason = ""
     @Volatile var appAnki: ((JSONObject) -> JSONObject)? = null
+    @Volatile var wordAudio: String? = null
     @Volatile var onPopupHidden: () -> Unit = {}
     @Volatile var onPopupShown: () -> Unit = {}
     @Volatile var onPopupGone: () -> Unit = {}

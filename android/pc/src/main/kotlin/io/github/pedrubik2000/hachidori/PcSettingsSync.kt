@@ -33,7 +33,8 @@ internal class PcSettingsSync(private val hub: PcHub, private val seenSettings: 
         val file = if (out.length() > 0) exchange(out) else before
         val changes = file.keys().asSequence().map { it to file.getJSONObject(it).opt("v") }
             .filter { (n, v) -> v != null && v != JSONObject.NULL && !SettingsNames.same(v, flat[n]) && !(n !in flat && seen?.has(n) == true) }.toMap()
-        val (o, d) = SettingsNames.apply(opts, dicts, changes)
+        val (o0, d) = SettingsNames.apply(opts, dicts, changes)
+        val o = SettingsNames.withWordAudio(o0 ?: opts, hub.wordAudio) ?: o0
         val s = SettingsNames.select(o ?: opts, sel, changes[SettingsNames.ACTIVE])
         val now = if (s != null || (o != null || d != null) && !SettingsNames.sameMaps(SettingsNames.flatten(o ?: opts, d ?: dicts), base)) {
             if (hub.locked { hub.store.opt("options") !== opts || hub.store.opt(DICTIONARY_STATE) !== dicts || hub.store.opt(SettingsNames.SELECTION) !== sel }) return hub.syncSettings()
@@ -54,7 +55,7 @@ internal class PcSettingsSync(private val hub: PcHub, private val seenSettings: 
                 return hub.syncSettings()
             }
             hub.log("settings sync: took ${changes.keys}")
-            SettingsNames.withActive(SettingsNames.flatten(o ?: opts, applied ?: dicts), s ?: sel)
+            SettingsNames.withActive(SettingsNames.flatten(o0 ?: opts, applied ?: dicts), s ?: sel)
         } else flat
         val w = seenSettings.startWrite()
         try { w.write(JSONObject(now).toString().toByteArray()); seenSettings.finishWrite(w) } catch (e: java.io.IOException) { seenSettings.failWrite(w); hub.log("settings sync: seen file not written: $e") }

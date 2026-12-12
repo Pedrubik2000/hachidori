@@ -28,6 +28,24 @@ object SettingsNames {
         return s.put("activeProfileId", want).put("revision", s.optLong("revision", 0) + 1)
     }
 
+    const val WORD_AUDIO_ID = "app-word-audio"
+
+    fun withWordAudio(options: JSONObject?, url: String?): JSONObject? {
+        if (url.isNullOrEmpty()) return null
+        val o = options?.let { JSONObject(it.toString()) } ?: return null
+        val targets = profiles(o)?.map { p -> p.optJSONObject("settings") ?: JSONObject().also { p.put("settings", it) } } ?: listOf(o)
+        var changed = false
+        for (t in targets) {
+            val list = t.optJSONArray("audioSources")?.let { a -> List(a.length()) { a.optJSONObject(it) }.filterNotNull() }
+                ?: listOf(JSONObject().put("id", "default-tts").put("type", "text-to-speech-reading").put("enabled", true).put("url", "").put("voice", ""))
+            if (list.any { it.optString("url") == url }) continue
+            val ours = JSONObject().put("id", WORD_AUDIO_ID).put("type", "custom-json").put("enabled", true).put("url", url).put("voice", "")
+            t.put("audioSources", JSONArray(listOf(ours) + list.filter { it.optString("id") != WORD_AUDIO_ID }))
+            changed = true
+        }
+        return if (changed) o.put("revision", o.optLong("revision", 0) + 1) else null
+    }
+
     private fun profiles(o: JSONObject?) = o?.optJSONArray("profiles")?.let { a -> List(a.length()) { a.getJSONObject(it) } }
 
     private fun canon(v: Any?): String = when (v) {

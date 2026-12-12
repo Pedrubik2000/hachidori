@@ -51,6 +51,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     private var nextPost = 0
     private val posts = HashMap<Int, Pair<Int, () -> Unit>>()
     @Volatile var appAnki: ((JSONObject) -> JSONObject)? = null
+    @Volatile var wordAudio: String? = null
     @Volatile var scenePicture: (() -> ByteArray?)? = null
     @Volatile var sceneAudio: (() -> ByteArray?)? = null
     private var nextScene = 0
@@ -190,7 +191,8 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
         val file = if (out.length() > 0) HachidoriSettings.exchange(backend, out) else before
         val changes = file.keys().asSequence().map { it to file.getJSONObject(it).opt("v") }
             .filter { (n, v) -> v != null && v != JSONObject.NULL && !SettingsNames.same(v, flat[n]) && !(n !in flat && seen?.has(n) == true) }.toMap()
-        val (o, d) = SettingsNames.apply(opts, dicts, changes)
+        val (o0, d) = SettingsNames.apply(opts, dicts, changes)
+        val o = SettingsNames.withWordAudio(o0 ?: opts, wordAudio) ?: o0
         val s = SettingsNames.select(o ?: opts, sel, changes[SettingsNames.ACTIVE])
         val now = if (s != null || (o != null || d != null) && !SettingsNames.sameMaps(SettingsNames.flatten(o ?: opts, d ?: dicts), base)) {
             if (locked { store.opt("options") !== opts || store.opt(DICTIONARY_STATE) !== dicts || store.opt(SettingsNames.SELECTION) !== sel }) return syncSettings()
@@ -211,7 +213,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
                 return syncSettings()
             }
             log("settings sync: took ${changes.keys}")
-            SettingsNames.withActive(SettingsNames.flatten(o ?: opts, applied ?: dicts), s ?: sel)
+            SettingsNames.withActive(SettingsNames.flatten(o0 ?: opts, applied ?: dicts), s ?: sel)
         } else flat
         val w = seenSettings.startWrite()
         try { w.write(JSONObject(now).toString().toByteArray()); seenSettings.finishWrite(w) } catch (e: java.io.IOException) { seenSettings.failWrite(w); log("settings sync: seen file not written: $e") }

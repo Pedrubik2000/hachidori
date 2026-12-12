@@ -63,6 +63,9 @@ class Hachidori private constructor(context: Context) {
     var appAnki: ((JSONObject) -> JSONObject)? = null
         set(value) { field = value; routeAnki() }
 
+    var wordAudio: String? = null
+        set(value) { field = value; hub?.wordAudio = value; hub?.syncSettings() }
+
     var scenePicture: (() -> ByteArray?)? = null
         set(value) { field = value; hub?.scenePicture = value }
 
@@ -123,6 +126,7 @@ class Hachidori private constructor(context: Context) {
             routeAnki()
             it.scenePicture = scenePicture
             it.sceneAudio = sceneAudio
+            it.wordAudio = wordAudio
             it.onPopupHidden = ::hideOverlay
             it.onPopupShown = { setPopupVisible(true) }
             it.onPopupGone = { setPopupVisible(false) }
