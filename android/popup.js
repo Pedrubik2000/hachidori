@@ -34,6 +34,10 @@
     hiding = setTimeout(() => { if (g === gen) HachidoriNative.popupHidden(); }, 150);
   });
 
+  addEventListener("keydown", event => {
+    if (event.key === "Escape" && shown) setTimeout(() => { if (!event.defaultPrevented) HachidoriNative.popupEscape?.(); });
+  });
+
   let downOnPopup = false;
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "contextmenu"]) {
     addEventListener(type, event => {

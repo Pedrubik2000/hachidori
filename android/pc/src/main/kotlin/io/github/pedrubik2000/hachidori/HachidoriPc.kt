@@ -27,7 +27,7 @@ class HachidoriPc {
     private val bg = PcCefPage()
     private val popup = PcCefPage()
     private val settingsPage = PcCefPage()
-    private var settingsClient: (() -> org.cef.CefClient)? = null
+    @Volatile private var settingsClient: org.cef.CefClient? = null
     @Volatile private var backgroundReady = false
     private var popupPending = false
     @Volatile private var popupLoaded = false
@@ -82,6 +82,7 @@ class HachidoriPc {
         h.onPopupHidden = ::hideOverlay
         h.onPopupShown = { setVisible(true) }
         h.onPopupGone = { setVisible(false) }
+        h.onPopupEscape = { hidePopup() }
         h.onPopupTap = { x, y -> onTapOutside?.invoke(x, y) ?: hidePopup() }
         h.onPopupBounds = { x, y, w, ht ->
             val r = java.awt.Rectangle(x.toInt(), y.toInt(), Math.ceil(w).toInt(), Math.ceil(ht).toInt())
@@ -94,14 +95,7 @@ class HachidoriPc {
         val popupServer = PcServer(extensionDir, h.bridge(popup, POPUP_TAB, false), null, ::result, log)
         val bgClient = PcCef.client(cef, pool, bgServer, log, ::openUrl) { _, url -> if (url == BACKGROUND_URL) backgroundLoaded() }
         val popupClient = PcCef.client(cef, pool, popupServer, log, ::openUrl) { _, url -> if (url == POPUP_URL) popupLoadedNow() }
-        popupClient.addKeyboardHandler(object : org.cef.handler.CefKeyboardHandlerAdapter() {
-            override fun onKeyEvent(b: CefBrowser?, e: org.cef.handler.CefKeyboardHandler.CefKeyEvent): Boolean {
-                if (e.type != org.cef.handler.CefKeyboardHandler.CefKeyEvent.EventType.KEYEVENT_RAWKEYDOWN || (e.windows_key_code != 27 && e.native_key_code != 1)) return false
-                pool.execute { hidePopup() }
-                return true
-            }
-        })
-        settingsClient = { PcCef.client(cef, pool, PcServer(extensionDir, h.bridge(settingsPage, SETTINGS_TAB, true), engine, ::result, log), log, ::openUrl) { _, _ -> } }
+        settingsClient = PcCef.client(cef, pool, PcServer(extensionDir, h.bridge(settingsPage, SETTINGS_TAB, true), engine, ::result, log), log, ::openUrl) { _, _ -> }
         val create = {
             bg.browser = bgClient.createBrowser(BACKGROUND_URL, true, false).also { it.createImmediately() }
             popup.browser = popupClient.createBrowser("about:blank", osrPopup, osrPopup).also { it.createImmediately() }
@@ -156,7 +150,7 @@ class HachidoriPc {
     fun settingsComponent(): Component? {
         settingsPage.browser?.let { return it.uiComponent }
         val client = settingsClient ?: return null
-        val create = { settingsPage.browser = client().createBrowser(HD_BASE + "settings.html", false, false).also { it.createImmediately() } }
+        val create = { if (settingsPage.browser == null) settingsPage.browser = client.createBrowser(HD_BASE + "settings.html", false, false).also { it.createImmediately() } }
         if (SwingUtilities.isEventDispatchThread()) create() else SwingUtilities.invokeAndWait(create)
         return settingsPage.browser?.uiComponent
     }
@@ -165,6 +159,7 @@ class HachidoriPc {
         val b = settingsPage.browser ?: return
         settingsPage.browser = null
         b.close(true)
+        hub?.dropView(settingsPage)
     }
 
     fun setViewport(width: Int, height: Int) {
@@ -246,6 +241,7 @@ class HachidoriPc {
         hub?.shutdown()
         engine?.closeAll()
         val close = {
+            settingsClient = null
             settingsPage.browser?.close(true)
             popup.browser?.close(true)
             bg.browser?.close(true)

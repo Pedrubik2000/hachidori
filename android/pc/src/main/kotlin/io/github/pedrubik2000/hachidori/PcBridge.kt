@@ -152,6 +152,8 @@ internal class PcBridge(private val hub: PcHub, private val view: PcPage, privat
 
     fun popupHidden() { if (tab == POPUP_TAB) hub.post { hub.onPopupHidden() } }
 
+    fun popupEscape() { if (tab == POPUP_TAB) hub.post { hub.onPopupEscape() } }
+
     fun popupGone() { if (tab == POPUP_TAB) hub.post { hub.onPopupGone() } }
 
     fun openUrl(url: String) {

@@ -48,6 +48,7 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
     @Volatile var onPopupHidden: () -> Unit = {}
     @Volatile var onPopupShown: () -> Unit = {}
     @Volatile var onPopupGone: () -> Unit = {}
+    @Volatile var onPopupEscape: () -> Unit = {}
     @Volatile var onPopupTap: (Double, Double) -> Unit = { _, _ -> }
     @Volatile var onPopupBounds: (Double, Double, Double, Double) -> Unit = { _, _, _, _ -> }
     @Volatile var scenePicture: (() -> ByteArray?)? = null
