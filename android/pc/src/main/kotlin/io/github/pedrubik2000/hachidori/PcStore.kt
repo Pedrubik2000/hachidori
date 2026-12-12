@@ -293,7 +293,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
 
     companion object {
         const val PC_PORT = 8772
-        private val REPLAY = setOf("hdw_init_storage", "hdw_add_dict", "hdw_set_dict_order", "hdw_language_load")
+        internal val REPLAY = setOf("hdw_init_storage", "hdw_add_dict", "hdw_set_dict_order", "hdw_language_load")
         private val SESSION = setOf("hdw_reset", "hdw_init_storage", "hdw_add_dict", "hdw_remove_dict", "hdw_set_dict_order", "hdw_import", "hdw_language_load")
 
         fun defaultDir(): File = File(System.getenv("APPDATA")?.takeIf { it.isNotBlank() } ?: System.getProperty("user.home"), "kumapie/dictionaries")

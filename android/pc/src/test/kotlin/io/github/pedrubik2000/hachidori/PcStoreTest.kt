@@ -119,6 +119,29 @@ class PcStoreTest {
         } finally { http.stop(0) }
     }
 
+    @Test fun aSecondAppUsesTheHostAndTakesOverWhenItQuits() {
+        if (!dll.isFile || !zip.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIP"); return }
+        val dicts = File(Files.createTempDirectory("hdshared").toFile(), "dicts")
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val a = PcShared(dicts, port) { PcStore(dicts, dll) }
+        val b = PcShared(dicts, port) { PcStore(dicts, dll) }
+        try {
+            assertTrue(a.local != null && b.local == null, "the first app hosts, the second uses it")
+            assertTrue(a.local!!.importZip(zip).getBoolean("success"))
+            val path = b.state(null)!!.getJSONArray("dictionaries").getJSONObject(0).getString("path")
+            fun c(fn: String, vararg x: String) = b.call(fn, JSONArray(x.toList()).toString())
+            assertEquals("1", c("hdw_init_storage", "0"))
+            assertEquals("1", c("hdw_add_dict", path, "0", "0", "0"))
+            assertEquals("1", c("hdw_language_load", File(lang, "language.json").readText(), File(lang, "transforms.json").readText()))
+            fun hits() = JSONObject(c("hdw_lookup", "食べた", "16", "16", "{\"language\":\"ja\"}")).getJSONArray("results").length()
+            assertTrue(hits() > 0)
+            a.close()
+            a.local!!.call("hdw_reset", "[]")
+            assertTrue(hits() > 0, "after the host quits the second app hosts with the same session")
+            assertTrue(b.local != null)
+        } finally { a.close(); b.close() }
+    }
+
     @Test fun importsLooksUpAndServesOverLoopback() {
         if (!dll.isFile || !zip.isFile) { println("skipped: set HACHIDORI_DLL and HACHIDORI_ZIP"); return }
         val dir = Files.createTempDirectory("hdpc").toFile()
