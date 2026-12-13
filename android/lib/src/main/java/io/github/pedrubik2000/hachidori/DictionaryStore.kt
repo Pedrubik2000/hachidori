@@ -41,9 +41,8 @@ internal class DictionaryStore(val dir: File) {
             try {
                 val a = JSONArray(String(file.readFully(), Charsets.UTF_8))
                 return (0 until a.length()).map { a.getJSONObject(it) }
-            } catch (e: java.io.FileNotFoundException) {
-                return emptyList()
             } catch (e: Exception) {
+                if (e is java.io.FileNotFoundException && !listFile.exists()) return emptyList()
                 last = e
                 if (i < 4) Thread.sleep(100)
             }
@@ -85,14 +84,18 @@ internal class DictionaryStore(val dir: File) {
 
     fun refused(): Set<String> = synchronized(DictionaryListLock) {
         val stamp = listFile.lastModified() xor (listFile.length() shl 40)
+        if (stamp != refusedAt) refusedOf(load() ?: return refusedSet, stamp)
+        refusedSet
+    }
+
+    private fun refusedOf(all: List<JSONObject>, stamp: Long = listFile.lastModified() xor (listFile.length() shl 40)): Set<String> {
         if (stamp != refusedAt) {
-            val all = load() ?: return refusedSet
             val odd = all.filterNot(::hidden).filterNot(::supported).map { it.getString("folder") }
             if (odd.isNotEmpty()) Log.w("Hachidori", "dictionaries kept out of Hachidori (folder is not the upstream folder name of the title): $odd")
             refusedSet = all.filter(::hidden).map { it.getString("folder") }.toSet() + odd
             refusedAt = stamp
         }
-        refusedSet
+        return refusedSet
     }
 
     private fun longKey(folder: String): Int = runCatching {
@@ -194,7 +197,7 @@ internal class DictionaryStore(val dir: File) {
             .put("enabled", true)
     }
 
-    fun entries(): List<JSONObject> = synchronized(DictionaryListLock) { load().orEmpty() }
+    fun entries(): List<JSONObject> = synchronized(DictionaryListLock) { load() ?: throw java.io.IOException("dictionaries.json unreadable") }
 
     fun edit(change: (MutableList<JSONObject>) -> Boolean): Boolean = synchronized(DictionaryListLock) {
         val list = load()?.toMutableList() ?: return false
@@ -204,8 +207,9 @@ internal class DictionaryStore(val dir: File) {
     fun clearVisible(): Boolean = synchronized(DictionaryListLock) { clearVisibleLocked() }
 
     private fun clearVisibleLocked(): Boolean {
-        val refused = refused()
-        return save((load() ?: return false).filter { hidden(it) || owned(it) || it.getString("folder") in refused })
+        val list = load() ?: return false
+        val refused = refusedOf(list)
+        return save(list.filter { hidden(it) || owned(it) || it.getString("folder") in refused })
     }
 
     fun apply(state: JSONObject): JSONObject? = synchronized(DictionaryListLock) { applyLocked(state) }
@@ -215,7 +219,7 @@ internal class DictionaryStore(val dir: File) {
         val profiles = state.has("profiles")
         val list = load() ?: return null
         val byFolder = list.associateBy { it.getString("folder") }
-        val refused = refused()
+        val refused = refusedOf(list)
         val shown = ArrayList<JSONObject>()
         for (r in rows) {
             val folder = r.optString("path").removePrefix(ROOT)

@@ -185,7 +185,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
     private fun engineCall(fn: String, vararg a: String): String = NativeEngine.call(fn, Array(a.size) { a[it].toByteArray(Charsets.UTF_8) })
 
     private fun loadAll(): List<JSONObject> {
-        val list = dicts.entries().filter { File(dicts.dir, it.getString("folder")).isDirectory }
+        val list = runCatching { dicts.entries() }.getOrElse { return emptyList() }.filter { File(dicts.dir, it.getString("folder")).isDirectory }
         val sig = list.joinToString("|") { it.getString("folder") + ":" + it.optLong("terms") + ":" + it.optString("revision") }
         if (sig != loaded) {
             engineCall("hdw_reset")
