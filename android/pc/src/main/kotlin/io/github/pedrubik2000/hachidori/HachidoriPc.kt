@@ -92,6 +92,7 @@ class HachidoriPc {
         }
         val cef = PcCef.app(jcefDir, File(dataDir, "cef-cache"), listOf("--disable-gpu", "--autoplay-policy=no-user-gesture-required"))
         app = cef
+        pump?.stop()
         pump = PcPump.start()
         val bgServer = PcServer(extensionDir, h.bridge(bg, BACKGROUND_TAB, true), engine, ::result, log)
         val popupServer = PcServer(extensionDir, h.bridge(popup, POPUP_TAB, false), null, ::result, log)
