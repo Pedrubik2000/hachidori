@@ -14,6 +14,8 @@ dependencies {
     implementation("org.json:json:20240303")
     implementation("me.friwi:jcefmaven:135.0.20")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    compileOnly("net.java.dev.jna:jna:5.16.0")
+    testImplementation("net.java.dev.jna:jna:5.16.0")
     testImplementation(kotlin("test"))
 }
 

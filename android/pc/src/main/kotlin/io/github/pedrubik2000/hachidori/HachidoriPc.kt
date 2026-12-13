@@ -19,6 +19,7 @@ private const val CHAR_BOX = 24
 
 class HachidoriPc {
     private var app: CefApp? = null
+    private var pump: javax.swing.Timer? = null
     private var hub: PcHub? = null
     private var engine: PcEngineHost? = null
     private var launch: (() -> Unit)? = null
@@ -91,6 +92,7 @@ class HachidoriPc {
         }
         val cef = PcCef.app(jcefDir, File(dataDir, "cef-cache"), listOf("--disable-gpu", "--autoplay-policy=no-user-gesture-required"))
         app = cef
+        pump = PcPump.start()
         val bgServer = PcServer(extensionDir, h.bridge(bg, BACKGROUND_TAB, true), engine, ::result, log)
         val popupServer = PcServer(extensionDir, h.bridge(popup, POPUP_TAB, false), null, ::result, log)
         val bgClient = PcCef.client(cef, pool, bgServer, log, ::openUrl) { _, url -> if (url == BACKGROUND_URL) backgroundLoaded() }
@@ -236,6 +238,7 @@ class HachidoriPc {
 
     private fun dispose(direct: Boolean) {
         val cef = synchronized(this) { app.also { app = null } } ?: return
+        pump?.stop()
         runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
         hidePopup()
         hub?.shutdown()
