@@ -9,6 +9,7 @@ import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.callback.CefCallback
 import org.cef.handler.CefDisplayHandlerAdapter
+import org.cef.handler.CefLoadHandler
 import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.handler.CefRequestHandlerAdapter
 import org.cef.handler.CefResourceHandler
@@ -120,7 +121,9 @@ internal object PcCef {
             }
         })
         client.addLoadHandler(object : CefLoadHandlerAdapter() {
-            override fun onLoadEnd(b: CefBrowser?, f: CefFrame?, code: Int) { if (f != null && f.isMain) loaded(f, f.url) }
+            override fun onLoadStart(b: CefBrowser?, f: CefFrame?, t: CefRequest.TransitionType?) { if (f != null && f.isMain) log("load start ${f.url.take(120)}") }
+            override fun onLoadEnd(b: CefBrowser?, f: CefFrame?, code: Int) { if (f != null && f.isMain) { log("load end $code ${f.url.take(120)}"); loaded(f, f.url) } }
+            override fun onLoadError(b: CefBrowser?, f: CefFrame?, code: CefLoadHandler.ErrorCode?, text: String?, url: String?) { log("load error $code $text ${url?.take(120)}") }
         })
         return client
     }
