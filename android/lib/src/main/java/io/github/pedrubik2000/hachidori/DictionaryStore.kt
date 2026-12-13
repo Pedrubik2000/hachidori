@@ -35,10 +35,22 @@ internal class DictionaryStore(val dir: File) {
     private var refusedAt = 0L
     private var refusedSet = emptySet<String>()
 
-    private fun load(): List<JSONObject> = runCatching {
-        val a = JSONArray(String(file.readFully(), Charsets.UTF_8))
-        (0 until a.length()).map { a.getJSONObject(it) }
-    }.getOrDefault(emptyList())
+    private fun load(): List<JSONObject>? {
+        var last: Throwable? = null
+        repeat(5) { i ->
+            try {
+                val a = JSONArray(String(file.readFully(), Charsets.UTF_8))
+                return (0 until a.length()).map { a.getJSONObject(it) }
+            } catch (e: java.io.FileNotFoundException) {
+                return emptyList()
+            } catch (e: Exception) {
+                last = e
+                if (i < 4) Thread.sleep(100)
+            }
+        }
+        Log.w("Hachidori", "dictionaries.json unreadable, list left as it is: $last")
+        return null
+    }
 
     private fun save(list: List<JSONObject>): Boolean {
         val out = file.startWrite()
@@ -74,7 +86,7 @@ internal class DictionaryStore(val dir: File) {
     fun refused(): Set<String> = synchronized(DictionaryListLock) {
         val stamp = listFile.lastModified() xor (listFile.length() shl 40)
         if (stamp != refusedAt) {
-            val all = load()
+            val all = load() ?: return refusedSet
             val odd = all.filterNot(::hidden).filterNot(::supported).map { it.getString("folder") }
             if (odd.isNotEmpty()) Log.w("Hachidori", "dictionaries kept out of Hachidori (folder is not the upstream folder name of the title): $odd")
             refusedSet = all.filter(::hidden).map { it.getString("folder") }.toSet() + odd
@@ -126,12 +138,13 @@ internal class DictionaryStore(val dir: File) {
     private fun stateLocked(stored: JSONObject?): JSONObject? {
         val profiles = stored?.has("profiles") == true
         val old = rows(stored?.optJSONArray("dictionaries")).associateBy { it.optString("path") }
-        val fresh = load().filterNot(::hidden).filter(::supported).mapNotNull { e ->
+        val list = load() ?: return stored
+        val fresh = list.filterNot(::hidden).filter(::supported).mapNotNull { e ->
             val idx = index(e.getString("folder")) ?: return@mapNotNull null
             row(e, idx, old[ROOT + e.getString("folder")], !profiles)
         }
         if (stored == null && fresh.isEmpty()) return null
-        val listed = load().map { ROOT + it.getString("folder") }.toSet()
+        val listed = list.map { ROOT + it.getString("folder") }.toSet()
         val freshPaths = fresh.map { it.getString("path") }.toSet()
         val keptRows = rows(stored?.optJSONArray("dictionaries")).withIndex().filter { (_, r) -> r.optString("path") !in freshPaths && r.optString("path") in listed }
         val next = if (profiles) {
@@ -142,7 +155,7 @@ internal class DictionaryStore(val dir: File) {
             next.indices.all { i -> a[i].let { it.optString("path") == next[i].optString("path") && it.optBoolean("enabled") == next[i].optBoolean("enabled") && it.optString("id") == next[i].optString("id") && it.optLong("termCount") == next[i].optLong("termCount") } }
         }
         val profileMap = stored?.optJSONObject("profiles")?.let { JSONObject(it.toString()) }
-        val owners = load().filter(::owned).associateBy { ROOT + it.getString("folder") }
+        val owners = list.filter(::owned).associateBy { ROOT + it.getString("folder") }
         var joined = false
         if (profileMap != null) for (r in next) {
             val e = owners[r.optString("path")] ?: continue
@@ -166,7 +179,7 @@ internal class DictionaryStore(val dir: File) {
     }
 
     fun add(entry: JSONObject): Boolean = synchronized(DictionaryListLock) {
-        val list = load()
+        val list = load() ?: return false
         list.any { it.getString("folder") == entry.getString("folder") } || save(list + entry)
     }
 
@@ -181,10 +194,10 @@ internal class DictionaryStore(val dir: File) {
             .put("enabled", true)
     }
 
-    fun entries(): List<JSONObject> = synchronized(DictionaryListLock) { load() }
+    fun entries(): List<JSONObject> = synchronized(DictionaryListLock) { load().orEmpty() }
 
     fun edit(change: (MutableList<JSONObject>) -> Boolean): Boolean = synchronized(DictionaryListLock) {
-        val list = load().toMutableList()
+        val list = load()?.toMutableList() ?: return false
         change(list) && save(list)
     }
 
@@ -192,7 +205,7 @@ internal class DictionaryStore(val dir: File) {
 
     private fun clearVisibleLocked(): Boolean {
         val refused = refused()
-        return save(load().filter { hidden(it) || owned(it) || it.getString("folder") in refused })
+        return save((load() ?: return false).filter { hidden(it) || owned(it) || it.getString("folder") in refused })
     }
 
     fun apply(state: JSONObject): JSONObject? = synchronized(DictionaryListLock) { applyLocked(state) }
@@ -200,7 +213,7 @@ internal class DictionaryStore(val dir: File) {
     private fun applyLocked(state: JSONObject): JSONObject? {
         val rows = rows(state.optJSONArray("dictionaries"))
         val profiles = state.has("profiles")
-        val list = load()
+        val list = load() ?: return null
         val byFolder = list.associateBy { it.getString("folder") }
         val refused = refused()
         val shown = ArrayList<JSONObject>()
