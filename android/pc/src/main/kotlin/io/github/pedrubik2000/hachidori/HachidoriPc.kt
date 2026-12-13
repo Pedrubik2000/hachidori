@@ -235,21 +235,23 @@ class HachidoriPc {
 
     fun dictionariesChanged() { hub?.dictionariesChanged() }
 
+    fun presetAnki(deck: String, model: String, fields: Map<String, String>): Boolean = hub?.presetAnki(ankiTemplate(deck, model, fields)) ?: false
+
     fun dispose() = dispose(direct = false)
 
     private fun dispose(direct: Boolean) {
         val cef = synchronized(this) { app.also { app = null } } ?: return
-        pump?.stop()
         runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
         hidePopup()
         hub?.shutdown()
         engine?.closeAll()
-        val close = {
+        val close: () -> Unit = {
             settingsClient = null
             settingsPage.browser?.close(true)
             popup.browser?.close(true)
             bg.browser?.close(true)
             cef.dispose()
+            pump?.stop()
         }
         if (direct || SwingUtilities.isEventDispatchThread()) close() else {
             SwingUtilities.invokeLater(close)

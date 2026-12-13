@@ -6,7 +6,7 @@ kotlin {
     jvmToolchain(17)
     sourceSets.main {
         kotlin.srcDir("../lib/src/main/java")
-        kotlin.include("android/**", "**/Pc*.kt", "**/HachidoriPc.kt", "**/DictionaryStore.kt", "**/SettingsFile.kt", "**/SettingsNames.kt")
+        kotlin.include("android/**", "**/Pc*.kt", "**/HachidoriPc.kt", "**/DictionaryStore.kt", "**/SettingsFile.kt", "**/SettingsNames.kt", "**/AnkiPreset.kt")
     }
 }
 

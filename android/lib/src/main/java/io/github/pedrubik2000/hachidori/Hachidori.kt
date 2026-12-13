@@ -80,12 +80,7 @@ class Hachidori private constructor(context: Context) {
 
     fun presetAnki(deck: String, model: String, fields: Map<String, String>): Boolean {
         val h = hub() ?: return false
-        val markers = JSONObject().apply { fields.forEach { (name, value) -> put(name, JSONObject().put("value", value).put("overwriteMode", "coalesce")) } }
-        val blank = JSONObject().apply { listOf("expression", "reading", "definition", "sentence", "frequency", "pitch", "audio", "screenshot").forEach { put(it, "") } }
-        val template = JSONObject().put("id", "default").put("name", "Default").put("deck", deck).put("model", model)
-            .put("tags", org.json.JSONArray().put("hachidori")).put("fields", blank).put("duplicateScope", "model")
-            .put("duplicateBehavior", "prevent").put("captureScreenshot", fields.values.any { "{screenshot}" in it }).put("fieldTemplates", markers)
-        return h.presetAnki(template)
+        return h.presetAnki(ankiTemplate(deck, model, fields))
     }
 
     var enabled: Boolean
