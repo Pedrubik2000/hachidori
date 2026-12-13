@@ -149,6 +149,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   sharingHost?.setDictionaries(dictionaryCount(changes[DICTIONARY_STATE_KEY].newValue));
 });
 
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes.hdHostDictionaries || !changes[DICTIONARY_STATE_KEY]) return;
+  relayEngineRequest({ target: TARGET, type: "hd_reload", requestId: `host-dictionaries-${Date.now()}` })
+    .catch(error => console.warn(`hoshidicts: reload after the app's dictionary change failed: ${error?.message ?? error}`));
+});
+
 // The toolbar badge names the active language once there are two
 // (docs/languages.md 16.2): its code, JA or EN. An installation that never had
 // two profiles never touches the badge. `hadProfiles`: the change that calls

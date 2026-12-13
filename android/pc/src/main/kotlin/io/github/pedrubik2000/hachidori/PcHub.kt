@@ -173,7 +173,8 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
         if (next?.toString() == old?.toString()) return
         locked {
             if (next == null) store.remove(DICTIONARY_STATE) else store.put(DICTIONARY_STATE, next)
-            changed(-1, JSONObject().put(DICTIONARY_STATE, JSONObject().apply { if (next != null) put("newValue", next); if (old != null) put("oldValue", old) }))
+            changed(-1, JSONObject().put(DICTIONARY_STATE, JSONObject().apply { if (next != null) put("newValue", next); if (old != null) put("oldValue", old) })
+                .put("hdHostDictionaries", JSONObject().put("newValue", next?.optLong("revision") ?: -1)))
         }
     }
 
