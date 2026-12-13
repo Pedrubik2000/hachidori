@@ -166,7 +166,7 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
 
     internal fun clearList(): Boolean = backend.clearVisible().also { if (!it) refuse("dictionary list could not be saved") }
 
-    internal fun dictionaryState() {
+    internal fun dictionaryState(fromApp: Boolean = false) {
         if (linked()) return
         val old = locked { store.optJSONObject(DICTIONARY_STATE) }
         val next = backend.state(old)
@@ -174,7 +174,7 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
         locked {
             if (next == null) store.remove(DICTIONARY_STATE) else store.put(DICTIONARY_STATE, next)
             changed(-1, JSONObject().put(DICTIONARY_STATE, JSONObject().apply { if (next != null) put("newValue", next); if (old != null) put("oldValue", old) })
-                .put("hdHostDictionaries", JSONObject().put("newValue", next?.optLong("revision") ?: -1)))
+                .apply { if (fromApp) put("hdHostDictionaries", JSONObject().put("newValue", true)) })
         }
     }
 
@@ -202,7 +202,7 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
     }
 
     fun dictionariesChanged() {
-        synchronized(dictLock) { dictionaryState() }
+        synchronized(dictLock) { dictionaryState(fromApp = true) }
         syncSettings()
     }
 

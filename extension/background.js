@@ -150,9 +150,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes.hdHostDictionaries || !changes[DICTIONARY_STATE_KEY]) return;
+  if (area !== "local" || updateCycleActive || !changes.hdHostDictionaries || !changes[DICTIONARY_STATE_KEY]) return;
   relayEngineRequest({ target: TARGET, type: "hd_reload", requestId: `host-dictionaries-${Date.now()}` })
-    .catch(error => console.warn(`hoshidicts: reload after the app's dictionary change failed: ${error?.message ?? error}`));
+    .then(reply => { if (reply?.ok === false) console.warn(`hoshidicts: reload after the app's dictionary change refused: ${reply.error ?? "no reason"}`); },
+      error => console.warn(`hoshidicts: reload after the app's dictionary change failed: ${error?.message ?? error}`));
 });
 
 // The toolbar badge names the active language once there are two
