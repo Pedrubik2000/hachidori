@@ -82,13 +82,15 @@ internal class DictionaryStore(val dir: File) {
         return folder.substringAfterLast('/') == folderName(title)
     }
 
+    private fun stamp() = listFile.lastModified() xor (listFile.length() shl 40)
+
     fun refused(): Set<String> = synchronized(DictionaryListLock) {
-        val stamp = listFile.lastModified() xor (listFile.length() shl 40)
+        val stamp = stamp()
         if (stamp != refusedAt) refusedOf(load() ?: return refusedSet, stamp)
         refusedSet
     }
 
-    private fun refusedOf(all: List<JSONObject>, stamp: Long = listFile.lastModified() xor (listFile.length() shl 40)): Set<String> {
+    private fun refusedOf(all: List<JSONObject>, stamp: Long): Set<String> {
         if (stamp != refusedAt) {
             val odd = all.filterNot(::hidden).filterNot(::supported).map { it.getString("folder") }
             if (odd.isNotEmpty()) Log.w("Hachidori", "dictionaries kept out of Hachidori (folder is not the upstream folder name of the title): $odd")
@@ -207,8 +209,9 @@ internal class DictionaryStore(val dir: File) {
     fun clearVisible(): Boolean = synchronized(DictionaryListLock) { clearVisibleLocked() }
 
     private fun clearVisibleLocked(): Boolean {
+        val stamp = stamp()
         val list = load() ?: return false
-        val refused = refusedOf(list)
+        val refused = refusedOf(list, stamp)
         return save(list.filter { hidden(it) || owned(it) || it.getString("folder") in refused })
     }
 
@@ -217,9 +220,10 @@ internal class DictionaryStore(val dir: File) {
     private fun applyLocked(state: JSONObject): JSONObject? {
         val rows = rows(state.optJSONArray("dictionaries"))
         val profiles = state.has("profiles")
+        val stamp = stamp()
         val list = load() ?: return null
         val byFolder = list.associateBy { it.getString("folder") }
-        val refused = refusedOf(list)
+        val refused = refusedOf(list, stamp)
         val shown = ArrayList<JSONObject>()
         for (r in rows) {
             val folder = r.optString("path").removePrefix(ROOT)

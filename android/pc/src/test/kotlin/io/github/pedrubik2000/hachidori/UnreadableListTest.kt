@@ -30,12 +30,25 @@ class UnreadableListTest {
         val dir = Files.createTempDirectory("hdlock").toFile()
         val list = File(dir, LIST_FILE).apply { writeText("[{\"folder\":\"a\",\"title\":\"a\"}]") }
         val store = DictionaryStore(dir)
-        val lock = java.nio.channels.FileChannel.open(list.toPath(), java.nio.file.StandardOpenOption.WRITE).lock()
-        val locked = runCatching { list.readBytes() }.isFailure
-        try {
-            if (locked) assertFalse(store.edit { it.clear(); true }) else println("skipped: this OS reads a locked file")
-        } finally { lock.release(); lock.channel().close() }
+        val held = runCatching { java.nio.channels.FileChannel.open(list.toPath(), java.nio.file.StandardOpenOption.READ, com.sun.nio.file.ExtendedOpenOption.NOSHARE_READ) }.getOrNull()
+        if (held == null) { println("skipped: this OS has no NOSHARE_READ"); return }
+        held.use {
+            assertTrue(runCatching { list.readBytes() }.exceptionOrNull() is java.io.FileNotFoundException)
+            assertFalse(store.edit { it.clear(); true })
+        }
         assertTrue(list.readText().contains("\"a\""))
+    }
+
+    @Test fun aServedStoreIsAliveWhileItsListIsUnreadable() {
+        val dll = File(System.getProperty("hachidori.dll").orEmpty())
+        if (!dll.isFile) { println("skipped: set HACHIDORI_DLL"); return }
+        val dir = File(Files.createTempDirectory("hdping").toFile(), "dicts").apply { mkdirs() }
+        File(dir, LIST_FILE).writeText("[")
+        val http = PcStore(dir, dll).serve(0)
+        try {
+            assertTrue(PcRemote(http.address.port).alive())
+            assertFalse(PcRemote(1).alive())
+        } finally { http.stop(0) }
     }
 
     @Test fun aMissingListIsAnEmptyStore() {

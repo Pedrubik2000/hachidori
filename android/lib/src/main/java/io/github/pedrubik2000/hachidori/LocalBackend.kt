@@ -101,7 +101,8 @@ class LocalBackend private constructor(context: Context, dir: File) : Dictionary
         return when (op) {
             "list" -> {
                 dropOwned { it.has("owner") && !File(File(dicts.dir, it.getString("folder")), "index.json").isFile }
-                JSONArray(dicts.entries().filter { it.optString("owner") == owner }.map { it.optString("key") }).toString()
+                val all = try { dicts.entries() } catch (e: IOException) { return "!native-error:${e.message}" }
+                JSONArray(all.filter { it.optString("owner") == owner }.map { it.optString("key") }).toString()
             }
             "remove" -> dropOwned(::mine).toString()
             "import" -> {

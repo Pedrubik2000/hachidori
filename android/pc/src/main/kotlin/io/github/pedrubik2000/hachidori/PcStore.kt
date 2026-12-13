@@ -244,6 +244,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             "remove" -> remove(m.getString("folder")).toString()
             "setEnabled" -> setEnabled(m.getString("folder"), m.getBoolean("on")).toString()
             "setOrder" -> setOrder(m.getJSONArray("folders").let { a -> List(a.length()) { a.getString(it) } }).toString()
+            "ping" -> "pong"
             "list" -> JSONArray(dicts.entries()).toString()
             "settings" -> settings(m.optJSONObject("s") ?: JSONObject()).toString()
             "call" -> call(m.getString("fn"), m.getString("a"))
