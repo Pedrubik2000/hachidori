@@ -13,6 +13,9 @@ internal class PcSettingsSync(private val hub: PcHub, private val seenSettings: 
         return JSONObject(r)
     }
 
+    private fun seededDictionaries(n: String, file: JSONObject, seen: JSONObject?, flat: Map<String, Any?>) =
+        seen == null && n.startsWith("hd.d.") && n in flat && file.optJSONObject(n)?.optLong("t") == 0L
+
     fun run() {
         if (hub.linked()) return
         val (opts, dicts, sel) = hub.locked { Triple(hub.store.optJSONObject("options"), hub.store.optJSONObject(DICTIONARY_STATE), hub.store.optJSONObject(SettingsNames.SELECTION)) }
@@ -32,7 +35,7 @@ internal class PcSettingsSync(private val hub: PcHub, private val seenSettings: 
         }
         val file = if (out.length() > 0) exchange(out) else before
         val changes = file.keys().asSequence().map { it to file.getJSONObject(it).opt("v") }
-            .filter { (n, v) -> v != null && v != JSONObject.NULL && !SettingsNames.same(v, flat[n]) && !(n !in flat && seen?.has(n) == true) }.toMap()
+            .filter { (n, v) -> v != null && v != JSONObject.NULL && !SettingsNames.same(v, flat[n]) && !(n !in flat && seen?.has(n) == true) && !seededDictionaries(n, file, seen, flat) }.toMap()
         val (o0, d) = SettingsNames.apply(opts, dicts, changes)
         val o = SettingsNames.withWordAudio(o0 ?: opts, hub.wordAudio) ?: o0
         val s = SettingsNames.select(o ?: opts, sel, changes[SettingsNames.ACTIVE])
