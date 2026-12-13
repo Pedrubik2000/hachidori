@@ -292,7 +292,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
     }
 
     companion object {
-        const val PC_PORT = 8772
+        val PC_PORT = System.getenv("HACHIDORI_PORT")?.toIntOrNull() ?: 8772
         internal val REPLAY = setOf("hdw_init_storage", "hdw_add_dict", "hdw_set_dict_order", "hdw_language_load")
         private val SESSION = setOf("hdw_reset", "hdw_init_storage", "hdw_add_dict", "hdw_remove_dict", "hdw_set_dict_order", "hdw_import", "hdw_language_load")
 
