@@ -39,7 +39,7 @@ class PcRemote(private val port: Int = PcStore.PC_PORT) : PcBackend {
     override fun apply(state: JSONObject) = obj(ask(JSONObject().put("m", "apply").put("s", state.toString())))
     override fun clearVisible() = ask(JSONObject().put("m", "clear")).toBoolean()
 
-    fun alive(): Boolean = runCatching { ask(JSONObject().put("m", "ping")) == "pong" }.getOrDefault(false)
+    fun alive(): Boolean = try { ask(JSONObject().put("m", "ping")); true } catch (e: java.io.IOException) { e.message.orEmpty().startsWith("store $port: ") }
 }
 
 class PcShared(private val dir: File, private val port: Int = PcStore.PC_PORT, private val log: (String) -> Unit = {}, private val make: () -> PcStore) : PcBackend {
