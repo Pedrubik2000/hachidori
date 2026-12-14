@@ -250,8 +250,8 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             "call" -> call(m.getString("fn"), m.getString("a"))
             "fs" -> fs(m.getString("op"), m.optString("a"), m.optString("b"), m.optString("c"))
             "state" -> state(m.optString("s").takeIf { it.isNotEmpty() }?.let(::JSONObject))?.toString().orEmpty()
-            "apply" -> apply(JSONObject(m.getString("s")))?.toString().orEmpty()
-            "clear" -> clearVisible().toString()
+            "apply" -> dicts.apply(JSONObject(m.getString("s")), keepAll = true)?.toString().orEmpty()
+            "clear" -> "true"
             else -> throw IllegalArgumentException("unknown m")
         }
     }

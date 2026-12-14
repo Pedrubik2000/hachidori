@@ -215,9 +215,9 @@ internal class DictionaryStore(val dir: File) {
         return save(list.filter { hidden(it) || owned(it) || it.getString("folder") in refused })
     }
 
-    fun apply(state: JSONObject): JSONObject? = synchronized(DictionaryListLock) { applyLocked(state) }
+    fun apply(state: JSONObject, keepAll: Boolean = false): JSONObject? = synchronized(DictionaryListLock) { applyLocked(state, keepAll) }
 
-    private fun applyLocked(state: JSONObject): JSONObject? {
+    private fun applyLocked(state: JSONObject, keepAll: Boolean): JSONObject? {
         val rows = rows(state.optJSONArray("dictionaries"))
         val profiles = state.has("profiles")
         val stamp = stamp()
@@ -238,6 +238,7 @@ internal class DictionaryStore(val dir: File) {
             if (existing == null || !profiles) e.put("enabled", r.optBoolean("enabled", true))
             shown += e
         }
+        if (keepAll) shown += list.filter { e -> !hidden(e) && !owned(e) && e.getString("folder") !in refused && shown.none { it.getString("folder") == e.getString("folder") } }
         val kept = list.filter { hidden(it) || owned(it) || it.getString("folder") in refused }
         val out = ArrayList<JSONObject>()
         var next = 0
