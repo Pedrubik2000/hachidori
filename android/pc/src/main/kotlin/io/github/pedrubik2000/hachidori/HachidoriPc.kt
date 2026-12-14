@@ -87,7 +87,11 @@ class HachidoriPc {
         h.onPopupTap = { x, y -> onTapOutside?.invoke(x, y) ?: hidePopup() }
         h.onPopupBounds = { x, y, w, ht ->
             val r = java.awt.Rectangle(x.toInt(), y.toInt(), Math.ceil(w).toInt(), Math.ceil(ht).toInt())
-            if (holder != null) SwingUtilities.invokeLater { popup.browser?.uiComponent?.setLocation(-r.x, -r.y) }
+            if (holder != null) SwingUtilities.invokeLater {
+                val c = popup.browser?.uiComponent ?: return@invokeLater
+                val s = c.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
+                c.setLocation(-(r.x / s).toInt(), -(r.y / s).toInt())
+            }
             onPopupBounds?.invoke(r)
         }
         val cef = PcCef.app(jcefDir, File(dataDir, "cef-cache"), listOf("--disable-gpu", "--autoplay-policy=no-user-gesture-required"))
