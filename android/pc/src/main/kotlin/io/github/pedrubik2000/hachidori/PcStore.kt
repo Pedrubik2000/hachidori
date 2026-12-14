@@ -241,7 +241,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             "lookup" -> lookup(m)
             "styles" -> styles()
             "import" -> importZip(File(m.getString("path"))).let { r -> r.put("folder", if (r.optBoolean("success")) folderName(r.getString("title")) else JSONObject.NULL) }.toString()
-            "remove" -> "false".also { System.err.println("hachidori: remove of ${m.optString("folder")} by another app refused") }
+            "remove" -> remove(m.getString("folder")).toString().also { System.err.println("hachidori: ${m.getString("folder")} removed by another app's Delete: $it") }
             "setEnabled" -> setEnabled(m.getString("folder"), m.getBoolean("on")).toString()
             "setOrder" -> setOrder(m.getJSONArray("folders").let { a -> List(a.length()) { a.getString(it) } }).toString()
             "ping" -> "pong"

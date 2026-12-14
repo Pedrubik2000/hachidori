@@ -38,7 +38,6 @@ class RemoteApplyTest {
         assertTrue(fs("stat", "/dicts/$name/index.json").startsWith("ok:"))
         for ((op, a, b) in listOf(Triple("unlink", "/dicts/$name/index.json", ""), Triple("rmdir", "/dicts/$name", ""), Triple("rename", "/dicts/$name", "/x"), Triple("mkdir", "/dicts/new", ""), Triple("put", "/dicts/$name/index.json", "")))
             assertEquals("err:EACCES", fs(op, a, b), op)
-        assertEquals("false", store.answer(JSONObject().put("m", "remove").put("folder", name).toString()))
         assertTrue(index.isFile)
         assertTrue(fs("mkdir", "/scratch").startsWith("ok:"))
     }
