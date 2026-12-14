@@ -44,6 +44,7 @@ class HachidoriPc {
     var onTapOutside: ((x: Double, y: Double) -> Unit)? = null
     var onPopupBounds: ((java.awt.Rectangle) -> Unit)? = null
     var onPopupFrame: ((ByteArray, java.awt.Rectangle) -> Unit)? = null
+    var onPopupCursor: ((Int) -> Unit)? = null
     @Volatile private var bounds = java.awt.Rectangle()
     private var holder: java.awt.Panel? = null
     private var viewport = java.awt.Dimension(1000, 700)
@@ -112,6 +113,7 @@ class HachidoriPc {
             bg.browser = bgClient.createBrowser(BACKGROUND_URL, true, false).also { it.createImmediately() }
             popup.browser = if (imagePopup) org.cef.browser.CefImages.create(popupClient, "about:blank", true, ::frame).also { b ->
                 b.createImmediately()
+                org.cef.browser.CefImages.cursor(b) { onPopupCursor?.invoke(it) }
                 org.cef.browser.CefImages.resize(b, viewport.width, viewport.height)
             } else popupClient.createBrowser("about:blank", osrPopup, osrPopup).also { it.createImmediately() }
             if (!osrPopup && !imagePopup) holder = java.awt.Panel(null).apply {
@@ -158,7 +160,6 @@ class HachidoriPc {
         client.executeDevToolsMethod("Input.dispatchMouseEvent", params.toString()).whenComplete { _, err -> if (err != null) log("popup wheel: $err") }
     }
     fun popupKey(e: java.awt.event.KeyEvent) = org.cef.browser.CefImages.key(popup.browser, e)
-    fun popupCursor(onChange: (Int) -> Unit) = org.cef.browser.CefImages.cursor(popup.browser, onChange)
     fun popupEventSource(): Component? = popup.browser?.takeIf { org.cef.browser.CefImages.owns(it) }?.uiComponent
 
     fun resizePopup(width: Int, height: Int) {
@@ -205,6 +206,7 @@ class HachidoriPc {
     private fun setVisible(on: Boolean) {
         val was = visible
         visible = on
+        if (!on) bounds = java.awt.Rectangle()
         popupComponent()?.let { c -> SwingUtilities.invokeLater { c.isVisible = on } }
         if (on && !was) onPopupShown?.invoke()
         if (!on && was) onPopupHidden?.invoke()

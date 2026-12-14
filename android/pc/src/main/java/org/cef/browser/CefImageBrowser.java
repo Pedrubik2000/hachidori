@@ -41,16 +41,17 @@ final class CefImageBrowser extends CefBrowser_N implements CefRenderHandler {
 
     void resize(int width, int height) { view = new Rectangle(0, 0, width, height); wasResized(width, height); }
     void repaint() { invalidate(); }
-    void mouse(MouseEvent e) { sendMouseEvent(e); }
+    void mouse(MouseEvent e) { if (e.getID() == MouseEvent.MOUSE_PRESSED) setFocus(true); sendMouseEvent(e); }
     void key(KeyEvent e) { sendKeyEvent(e); }
 
     @Override public Rectangle getViewRect(CefBrowser browser) { return view; }
     @Override public Point getScreenPoint(CefBrowser browser, Point viewPoint) { return new Point(viewPoint); }
-    @Override public boolean getScreenInfo(CefBrowser browser, CefScreenInfo info) { info.Set(1.0, 32, 4, false, view, view); return true; }
+    @Override public boolean getScreenInfo(CefBrowser browser, CefScreenInfo info) { info.Set(scale(), 32, 4, false, view, view); return true; }
+    private static double scale() { return java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration().getDefaultTransform().getScaleX(); }
     @Override public void onPopupShow(CefBrowser browser, boolean show) {}
     @Override public void onPopupSize(CefBrowser browser, Rectangle size) {}
     @Override public void onPaint(CefBrowser browser, boolean popup, Rectangle[] dirty, ByteBuffer buffer, int width, int height) {
-        if (listeners.isEmpty()) return;
+        if (popup || listeners.isEmpty()) return;
         CefPaintEvent e = new CefPaintEvent(browser, popup, dirty, buffer, width, height);
         for (Consumer<CefPaintEvent> l : listeners) l.accept(e);
     }
