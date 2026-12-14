@@ -305,6 +305,7 @@
   globalThis.browser = api;
 
   globalThis.__hdApp = { hasPicture: () => N.hasScenePicture?.() === true };
+  if (href === getURL("offscreen.html")) globalThis.fetch = nativeFetch;
   if (href === getURL("background.html")) {
     globalThis.WebSocket = NativeWebSocket;
     globalThis.fetch = nativeFetch;

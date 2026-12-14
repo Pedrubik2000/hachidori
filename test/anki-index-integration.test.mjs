@@ -48,3 +48,25 @@ test("the offscreen refresh returns only compact rows and terminates its worker 
     assert.equal(terminated, true);
   }
 });
+
+test("the index worker's AnkiConnect posts go out through the page's fetch, not the worker's", async () => {
+  const source = { model: "Japanese", fields: ["expression"], apiKey: "" };
+  const posted = [];
+  let replied;
+  const service = createAnkiOffscreenService({
+    fetch: async (url, init) => {
+      posted.push({ url, body: init.body, method: init.method });
+      return new Response('{"result":6,"error":null}', { status: 200 });
+    },
+    Worker: class {
+      postMessage(value) {
+        if (value === source) this.onmessage({ data: { post: { k: 1, url: "http://127.0.0.1:8765", body: '{"action":"version"}' } } });
+        else if (value.reply) { replied = value.reply; this.onmessage({ data: { rows: [] } }); }
+      }
+      terminate() {}
+    },
+  });
+  assert.deepEqual(await service({ type: "hd_anki_index_refresh", source }), { rows: [] });
+  assert.deepEqual(posted, [{ url: "http://127.0.0.1:8765", body: '{"action":"version"}', method: "POST" }]);
+  assert.deepEqual(replied, { k: 1, status: 200, text: '{"result":6,"error":null}' });
+});

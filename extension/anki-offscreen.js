@@ -32,7 +32,16 @@ async function refreshAnkiIndex(window, source) {
   const worker = new window.Worker(new URL("./anki-index-worker.js", import.meta.url), { type: "module" });
   try {
     return await new Promise((resolve, reject) => {
-      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve({ rows: data.rows });
+      worker.onmessage = ({ data }) => {
+        if (data.post) {
+          const { k, url, body } = data.post;
+          window.fetch(url, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" }, body })
+            .then(async r => worker.postMessage({ reply: { k, status: r.status, text: await r.text() } }))
+            .catch(e => worker.postMessage({ reply: { k, failed: String(e?.message || e) } }));
+          return;
+        }
+        if (data.error) reject(new Error(data.error)); else resolve({ rows: data.rows });
+      };
       worker.onerror = event => reject(new Error(event.message || "Anki index refresh worker failed."));
       worker.postMessage(source);
     });
