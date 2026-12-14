@@ -208,6 +208,8 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
 
     fun syncSettings() = settingsWorker.execute { runCatching { PcSettingsSync(this, seenSettings, dataDir, by).run() }.onFailure { log("settings sync: $it") } }
 
+    internal fun ankiDeck(): String? = locked { store.optJSONObject("options")?.optJSONObject("anki")?.optString("deck") }
+
     internal fun presetAnki(template: JSONObject): Boolean = locked {
         val old = store.optJSONObject("options") ?: JSONObject()
         if (old.opt("profiles") is JSONArray) return@locked false

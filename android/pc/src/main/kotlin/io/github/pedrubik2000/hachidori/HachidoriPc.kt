@@ -278,6 +278,8 @@ class HachidoriPc {
 
     fun presetAnki(deck: String, model: String, fields: Map<String, String>): Boolean = hub?.presetAnki(ankiTemplate(deck, model, fields)) ?: false
 
+    fun ankiDeck(): String? = hub?.ankiDeck()
+
     fun dispose() = dispose(direct = false)
 
     private fun dispose(direct: Boolean) {
