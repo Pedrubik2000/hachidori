@@ -14,13 +14,13 @@ object PcHost {
     }
 }
 
-class PcSettingsWindow(private val pc: HachidoriPc, private val title: String) {
+class PcSettingsWindow(private val pc: HachidoriPc, private val title: () -> String) {
     private var frame: javax.swing.JFrame? = null
 
     fun open() = javax.swing.SwingUtilities.invokeLater {
         frame?.let { it.state = java.awt.Frame.NORMAL; it.toFront(); return@invokeLater }
         val c = pc.settingsComponent() ?: return@invokeLater
-        frame = javax.swing.JFrame(title).apply {
+        frame = javax.swing.JFrame(title()).apply {
             contentPane.add(c)
             setSize(1000, 759)
             setLocationRelativeTo(null)
