@@ -160,6 +160,14 @@ class HachidoriPc {
         client.executeDevToolsMethod("Input.dispatchMouseEvent", params.toString()).whenComplete { _, err -> if (err != null) log("popup wheel: $err") }
     }
     fun popupKey(e: java.awt.event.KeyEvent) = org.cef.browser.CefImages.key(popup.browser, e)
+    fun popupForward(e: java.awt.event.InputEvent, x: Int, y: Int) {
+        val src = popupEventSource() ?: return
+        when (e) {
+            is java.awt.event.MouseWheelEvent -> popupWheel(java.awt.event.MouseWheelEvent(src, e.id, e.`when`, e.modifiersEx, x, y, 0, 0, e.clickCount, false, e.scrollType, e.scrollAmount, e.wheelRotation, e.preciseWheelRotation))
+            is java.awt.event.MouseEvent -> popupMouse(java.awt.event.MouseEvent(src, e.id, e.`when`, e.modifiersEx, x, y, e.clickCount, false, e.button))
+            is java.awt.event.KeyEvent -> popupKey(e)
+        }
+    }
     fun popupEventSource(): Component? = popup.browser?.takeIf { org.cef.browser.CefImages.owns(it) }?.uiComponent
 
     fun resizePopup(width: Int, height: Int) {
