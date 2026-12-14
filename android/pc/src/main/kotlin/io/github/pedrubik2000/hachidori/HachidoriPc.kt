@@ -16,6 +16,7 @@ import javax.swing.SwingUtilities
 private const val POPUP_URL = "https://$CONTENT_HOST/android/popup.html"
 private const val BACKGROUND_URL = HD_BASE + "background.html"
 private const val CHAR_BOX = 24
+private const val WHEEL_PX = 100.0
 
 class HachidoriPc {
     private var app: CefApp? = null
@@ -42,6 +43,8 @@ class HachidoriPc {
     var onPopupHidden: (() -> Unit)? = null
     var onTapOutside: ((x: Double, y: Double) -> Unit)? = null
     var onPopupBounds: ((java.awt.Rectangle) -> Unit)? = null
+    var onPopupFrame: ((ByteArray, java.awt.Rectangle) -> Unit)? = null
+    @Volatile private var bounds = java.awt.Rectangle()
     private var holder: java.awt.Panel? = null
     private var viewport = java.awt.Dimension(1000, 700)
     var appAnki: ((JSONObject) -> JSONObject)? = null
@@ -65,14 +68,14 @@ class HachidoriPc {
 
     val isShowing: Boolean get() = visible
 
-    fun start(dataDir: File, extensionDir: File, store: PcBackend, jcefDir: File = File(dataDir, "jcef-bundle"), osrPopup: Boolean = true, enable: Boolean? = null, app: String = "pc") {
+    fun start(dataDir: File, extensionDir: File, store: PcBackend, jcefDir: File = File(dataDir, "jcef-bundle"), osrPopup: Boolean = true, enable: Boolean? = null, app: String = "pc", imagePopup: Boolean = false) {
         flag = File(dataDir, "hachidori-enabled")
         if (enable == true) { dataDir.mkdirs(); flag!!.writeText("1") }
-        launch = { launchNow(dataDir, extensionDir, store, jcefDir, osrPopup, "pc:" + (System.getenv("COMPUTERNAME") ?: "pc") + ":" + app) }
+        launch = { launchNow(dataDir, extensionDir, store, jcefDir, osrPopup, "pc:" + (System.getenv("COMPUTERNAME") ?: "pc") + ":" + app, imagePopup) }
         if (enabled) launch!!.invoke()
     }
 
-    private fun launchNow(dataDir: File, extensionDir: File, store: PcBackend, jcefDir: File, osrPopup: Boolean, by: String) {
+    private fun launchNow(dataDir: File, extensionDir: File, store: PcBackend, jcefDir: File, osrPopup: Boolean, by: String, imagePopup: Boolean) {
         val h = PcHub(dataDir, extensionDir, store, ::openUrl, { log(it) }, by)
         hub = h
         engine = PcEngineHost(store) { log(it) }
@@ -87,6 +90,8 @@ class HachidoriPc {
         h.onPopupTap = { x, y -> onTapOutside?.invoke(x, y) ?: hidePopup() }
         h.onPopupBounds = { x, y, w, ht ->
             val r = java.awt.Rectangle(x.toInt(), y.toInt(), Math.ceil(w).toInt(), Math.ceil(ht).toInt())
+            bounds = r
+            org.cef.browser.CefImages.invalidate(popup.browser)
             if (holder != null) SwingUtilities.invokeLater {
                 val c = popup.browser?.uiComponent ?: return@invokeLater
                 val s = c.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
@@ -105,8 +110,11 @@ class HachidoriPc {
         settingsClient = PcCef.client(cef, pool, PcServer(extensionDir, h.bridge(settingsPage, SETTINGS_TAB, true), engine, ::result, log), log, ::openUrl) { _, _ -> }
         val create = {
             bg.browser = bgClient.createBrowser(BACKGROUND_URL, true, false).also { it.createImmediately() }
-            popup.browser = popupClient.createBrowser("about:blank", osrPopup, osrPopup).also { it.createImmediately() }
-            if (!osrPopup) holder = java.awt.Panel(null).apply {
+            popup.browser = if (imagePopup) org.cef.browser.CefImages.create(popupClient, "about:blank", true, ::frame).also { b ->
+                b.createImmediately()
+                org.cef.browser.CefImages.resize(b, viewport.width, viewport.height)
+            } else popupClient.createBrowser("about:blank", osrPopup, osrPopup).also { it.createImmediately() }
+            if (!osrPopup && !imagePopup) holder = java.awt.Panel(null).apply {
                 add(popup.browser!!.uiComponent.apply { setBounds(0, 0, viewport.width, viewport.height) })
             }
         }
@@ -135,8 +143,27 @@ class HachidoriPc {
         pendingShow = null
     }
 
+    private fun frame(buffer: java.nio.ByteBuffer, width: Int, height: Int) {
+        val sink = onPopupFrame ?: return
+        cropBgra(buffer, width, height, bounds)?.let { (bytes, r) -> sink(bytes, r) }
+    }
+
+    fun popupMouse(e: java.awt.event.MouseEvent) = org.cef.browser.CefImages.mouse(popup.browser, e)
+    fun popupWheel(e: java.awt.event.MouseWheelEvent) {
+        val client = popup.browser?.takeIf { org.cef.browser.CefImages.owns(it) }?.devToolsClient ?: return
+        val delta = e.preciseWheelRotation * WHEEL_PX
+        val sideways = e.modifiersEx and java.awt.event.InputEvent.SHIFT_DOWN_MASK != 0
+        val params = JSONObject().put("type", "mouseWheel").put("x", e.x).put("y", e.y)
+            .put("deltaX", if (sideways) delta else 0.0).put("deltaY", if (sideways) 0.0 else delta)
+        client.executeDevToolsMethod("Input.dispatchMouseEvent", params.toString()).whenComplete { _, err -> if (err != null) log("popup wheel: $err") }
+    }
+    fun popupKey(e: java.awt.event.KeyEvent) = org.cef.browser.CefImages.key(popup.browser, e)
+    fun popupCursor(onChange: (Int) -> Unit) = org.cef.browser.CefImages.cursor(popup.browser, onChange)
+    fun popupEventSource(): Component? = popup.browser?.takeIf { org.cef.browser.CefImages.owns(it) }?.uiComponent
+
     fun resizePopup(width: Int, height: Int) {
         val browser = popup.browser ?: return
+        if (org.cef.browser.CefImages.owns(browser)) return org.cef.browser.CefImages.resize(browser, width, height)
         val osr = Class.forName("org.cef.browser.CefBrowserOsr")
         if (!osr.isInstance(browser)) return
         osr.getDeclaredField("browser_rect_").apply { isAccessible = true }.set(browser, java.awt.Rectangle(0, 0, width, height))
@@ -152,7 +179,7 @@ class HachidoriPc {
         if (url.startsWith("http://") || url.startsWith("https://")) runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
     }
 
-    fun popupComponent(): Component? = holder ?: popup.browser?.uiComponent
+    fun popupComponent(): Component? = holder ?: popup.browser?.takeIf { !org.cef.browser.CefImages.owns(it) }?.uiComponent
 
     fun settingsComponent(): Component? {
         settingsPage.browser?.let { return it.uiComponent }
@@ -264,4 +291,16 @@ class HachidoriPc {
         }
         pool.shutdownNow()
     }
+}
+
+internal fun cropBgra(buffer: java.nio.ByteBuffer, width: Int, height: Int, want: java.awt.Rectangle): Pair<ByteArray, java.awt.Rectangle>? {
+    val r = want.intersection(java.awt.Rectangle(0, 0, width, height))
+    if (r.isEmpty) return null
+    val out = ByteArray(r.width * r.height * 4)
+    val src = buffer.duplicate()
+    for (y in 0 until r.height) {
+        src.position(((r.y + y) * width + r.x) * 4)
+        src.get(out, y * r.width * 4, r.width * 4)
+    }
+    return out to r
 }
