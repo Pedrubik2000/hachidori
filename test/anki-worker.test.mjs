@@ -809,7 +809,7 @@ test("worker selects the requested Template for destination, fields and screensh
   assert.equal(result.state, "added");
   assert.deepEqual(writes, [{ deckName: "Sentences", modelName: "Sentence",
     fields: { Front: "<b>猫</b>がいる。" }, options: {
-      allowDuplicate: false,
+      allowDuplicate: true,
       duplicateScope: "collection",
       duplicateScopeOptions: { deckName: null, checkChildren: false, checkAllModels: false },
     }, tags: ["hachidori"] }]);

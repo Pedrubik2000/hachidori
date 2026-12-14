@@ -679,7 +679,11 @@
         // These replies confirm that no note was written. Release the export
         // even if its popup retired while Anki was checking the submission.
         if (["duplicate", "invalid"].includes(result.state)) await discardCaptures(record);
-        if (!submitted(record, result) && owns()) { decision(record, { ...result, canAdd: false }); refreshAll(); }
+        if (!submitted(record, result) && owns()) {
+          decision(record, { ...result, canAdd: false, error: result.error
+            || (result.state === "duplicate" ? "Anki already has this note." : `Anki did not add this note (${result.state}).`) });
+          refreshAll();
+        }
       } catch (error) {
         await handleSubmissionFailure(record, error, writeSent, owns);
       } finally {

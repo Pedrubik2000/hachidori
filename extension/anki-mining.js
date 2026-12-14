@@ -14,9 +14,12 @@ const SENTENCE_AUDIO_FIELDS = { kiku: "SentenceAudio", lapis: "SentenceAudio", s
 // Anki's native first-field duplicate guard is sufficient for this scope.
 // Overwrite and expression fields elsewhere in a custom model still need the
 // word index and exact target fields; cross-model scopes keep their policy.
-function nativeDuplicateCheck({ config, discovery, resolved }) {
-  return config.duplicateScope === "model" && config.duplicateBehavior !== "overwrite"
-    && /^\{expression\}$/iu.test(resolved.templates[discovery.fields[0]]?.value ?? "");
+function expressionFirst({ discovery, resolved }) {
+  return /^\{expression\}$/iu.test(resolved.templates[discovery.fields[0]]?.value ?? "");
+}
+
+function nativeDuplicateCheck(prepared) {
+  return prepared.config.duplicateScope === "model" && prepared.config.duplicateBehavior !== "overwrite" && expressionFirst(prepared);
 }
 
 function nativeDecision(prepared, checked) {
@@ -368,7 +371,7 @@ export function createAnkiMiningService({
         + `${template ? `: its template ${template} produced nothing for ${describeRequestTerm(request)}` : ""}. Anki requires it.`);
     }
     const note = { deckName: current.config.deck, modelName: current.config.model, fields,
-      options: { ...ankiNoteOptions(current.config), ...(request.allowDuplicate === true ? { allowDuplicate: true } : {}) },
+      options: { ...ankiNoteOptions(current.config), ...(request.allowDuplicate === true || !expressionFirst(current) ? { allowDuplicate: true } : {}) },
       tags: [...new Set(current.config.tags)] };
     return { ...current, note, resources, firstField, invoke: invokeFor(current.config) };
   }

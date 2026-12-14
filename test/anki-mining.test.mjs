@@ -1017,3 +1017,31 @@ test("an Android app request gets {sentence-audio} only while the app gives line
   assert.equal((await f.preflight({ app: { cue: {} } })).sentenceAudio, true);
   assert.equal(Object.hasOwn(await f.preflight({}), "sentenceAudio"), false);
 });
+
+test("two words from one sentence both add when the first field is not the word", async () => {
+  const f = fixture();
+  f.change({ duplicateBehavior: "prevent", fieldTemplates: { Front: { value: "{sentence}" }, Back: { value: "{expression}" } } });
+  const words = new Set(), added = [];
+  f.gateway.invoke = async (action, params) => {
+    const native = note => note.options.allowDuplicate === true || added.length === 0;
+    if (action === "canAddNotesWithErrorDetail") return params.notes.map(note => native(note) ? { canAdd: true, error: null } : { canAdd: false, error: "cannot create note because it is a duplicate" });
+    if (action === "modelNamesAndIds") return { Basic: 1 };
+    if (action === "addNote") {
+      if (!native(params.note)) throw new Error("cannot create note because it is a duplicate");
+      added.push(params.note);
+      return 100 + added.length;
+    }
+    throw new Error(`Unexpected ${action}`);
+  };
+  const service = createAnkiMiningService({ ...f.dependencies,
+    duplicateIndex: testIndex(async (config, expression) => words.has(expression) ? [101] : []),
+    buildFields: async request => ({ fields: { Front: "生徒会にも穴はある", Back: request.expression } }) });
+  const { configKey } = await service.status();
+  for (const expression of ["生徒会", "穴"]) {
+    assert.equal((await service.submit({ expression, configKey })).state, "added");
+    words.add(expression);
+  }
+  assert.equal(added.length, 2);
+  assert.ok(added.every(note => note.options.allowDuplicate === true));
+  assert.equal((await service.preflight({ expression: "穴", configKey })).state, "duplicate", "the word index still guards");
+});
