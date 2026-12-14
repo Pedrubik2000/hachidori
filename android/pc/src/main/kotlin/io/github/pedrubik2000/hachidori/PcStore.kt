@@ -241,14 +241,17 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
             "lookup" -> lookup(m)
             "styles" -> styles()
             "import" -> importZip(File(m.getString("path"))).let { r -> r.put("folder", if (r.optBoolean("success")) folderName(r.getString("title")) else JSONObject.NULL) }.toString()
-            "remove" -> remove(m.getString("folder")).toString()
+            "remove" -> "false".also { System.err.println("hachidori: remove of ${m.optString("folder")} by another app refused") }
             "setEnabled" -> setEnabled(m.getString("folder"), m.getBoolean("on")).toString()
             "setOrder" -> setOrder(m.getJSONArray("folders").let { a -> List(a.length()) { a.getString(it) } }).toString()
             "ping" -> "pong"
             "list" -> JSONArray(dicts.entries()).toString()
             "settings" -> settings(m.optJSONObject("s") ?: JSONObject()).toString()
             "call" -> call(m.getString("fn"), m.getString("a"))
-            "fs" -> fs(m.getString("op"), m.optString("a"), m.optString("b"), m.optString("c"))
+            "fs" -> m.getString("op").let { op ->
+                if (op in READ_ONLY || listOf(m.optString("a"), m.optString("b")).none { p -> p.isNotEmpty() && resolve(p)?.let { inside(it, dicts.dir) } == true }) fs(op, m.optString("a"), m.optString("b"), m.optString("c"))
+                else "err:EACCES".also { System.err.println("hachidori: fs $op ${m.optString("a")} by another app refused") }
+            }
             "state" -> state(m.optString("s").takeIf { it.isNotEmpty() }?.let(::JSONObject))?.toString().orEmpty()
             "apply" -> dicts.apply(JSONObject(m.getString("s")), keepAll = true)?.toString().orEmpty()
             "clear" -> "true"
@@ -294,6 +297,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
 
     companion object {
         val PC_PORT = System.getenv("HACHIDORI_PORT")?.toIntOrNull() ?: 8772
+        private val READ_ONLY = setOf("stat", "readdir", "read")
         internal val REPLAY = setOf("hdw_init_storage", "hdw_add_dict", "hdw_set_dict_order", "hdw_language_load")
         private val SESSION = setOf("hdw_reset", "hdw_init_storage", "hdw_add_dict", "hdw_remove_dict", "hdw_set_dict_order", "hdw_import", "hdw_language_load")
 
