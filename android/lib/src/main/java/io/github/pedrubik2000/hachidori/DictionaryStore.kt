@@ -222,6 +222,7 @@ internal class DictionaryStore(val dir: File) {
         val profiles = state.has("profiles")
         val stamp = stamp()
         val list = load() ?: return null
+        if (rows.isEmpty() && list.any { !hidden(it) && !owned(it) }) return null.also { Log.w("Hachidori", "empty dictionaryState refused: the list has ${list.size} dictionaries") }
         val byFolder = list.associateBy { it.getString("folder") }
         val refused = refusedOf(list, stamp)
         val shown = ArrayList<JSONObject>()

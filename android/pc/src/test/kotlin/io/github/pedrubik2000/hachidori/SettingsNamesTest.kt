@@ -76,4 +76,13 @@ class SettingsNamesTest {
         assertFalse(rows.getJSONObject(0).getBoolean("enabled"))
         assertEquals(5, d.getInt("revision"))
     }
+
+    @Test fun aSyncedDictionaryListNeverDropsADictionaryThisDeviceHas() {
+        val dicts = JSONObject("""{"revision":4,"dictionaries":[{"id":"a","enabled":true},{"id":"b","enabled":true}],"groups":[]}""")
+        for (incoming in listOf("""{"dictionaries":[],"groups":[]}""", """{"dictionaries":[{"id":"b","enabled":false}],"groups":[]}""")) {
+            val (_, d) = SettingsNames.apply(null, dicts, mapOf("hd.d.ja" to JSONObject(incoming)))
+            val ids = (d ?: dicts).getJSONArray("dictionaries").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("id") } }
+            assertEquals(setOf("a", "b"), ids.toSet(), incoming)
+        }
+    }
 }

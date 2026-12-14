@@ -26,6 +26,18 @@ class UnreadableListTest {
         assertEquals("[{\"folder\":\"a\",\"title\":\"a\"},", list.readText())
     }
 
+    @Test fun anEmptyStateNeverEmptiesAListThatHasDictionaries() {
+        val dir = Files.createTempDirectory("hdempty").toFile()
+        val before = "[{\"folder\":\"a\",\"title\":\"a\",\"enabled\":true}]"
+        val list = File(dir, LIST_FILE).apply { writeText(before) }
+        val store = DictionaryStore(dir)
+        assertNull(store.apply(JSONObject("""{"schemaVersion":1,"groups":[],"revision":2,"dictionaries":[]}""")))
+        assertEquals(before, list.readText())
+        list.writeText("[]")
+        val empty = JSONObject("""{"dictionaries":[]}""")
+        assertSame(empty, store.apply(empty))
+    }
+
     @Test fun aListLockedByAnotherProgramIsNotAnEmptyStore() {
         val dir = Files.createTempDirectory("hdlock").toFile()
         val list = File(dir, LIST_FILE).apply { writeText("[{\"folder\":\"a\",\"title\":\"a\"}]") }
