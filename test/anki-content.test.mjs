@@ -191,7 +191,7 @@ test("an unknown cache miss falls through to live preflight and keeps its repair
   f.controller.update(configured);
   f.controller.bind([f.items[0]], f.context);
   await until(() => f.items[0].add?.dataset.state === "view-existing");
-  assert.deepEqual(calls, ["hd_anki_view", "hd_anki_status", "hd_anki_preflight"]);
+  assert.deepEqual(calls.filter(type => type !== "hd_anki_remove"), ["hd_anki_view", "hd_anki_status", "hd_anki_preflight"]);
   assert.deepEqual(f.items[0].add.disabled, false);
   assert.equal(f.items[0].add.getAttribute("aria-busy"), "false");
   assert.equal(f.items[0].add.querySelector(".gsm-hoshidicts-mine-icon").dataset.icon, "book-search");
@@ -372,7 +372,7 @@ test("a warm cached View action skips Anki status and preflight", async t => {
   f.controller.update(configured);
   f.controller.bind([f.items[1]], f.context);
   await until(() => f.items[1].add?.dataset.state === "view-existing");
-  assert.deepEqual(calls, ["hd_anki_view"]);
+  assert.deepEqual(calls.filter(type => type !== "hd_anki_remove"), ["hd_anki_view"]);
   assert.equal(f.items[1].add.disabled, false);
   assert.equal(f.items[1].add.dataset.action, "view");
   assert.equal(f.items[1].add.getAttribute("aria-busy"), "false");
@@ -1248,6 +1248,47 @@ test("viewNotes opens the notes an entry found beside Overwrite, and reports ent
     { noteIds: [41, 42], expression: "猫", configKey: "current", templateId: "default" });
   assert.equal(calls.filter(call => call.type === "hd_anki_submit").length, 0);
   assert.equal(f.controller.canViewNotes({}, f.items[0]), false, "another popup's entry is not this one's");
+});
+
+test("a host that can remove cards gets a Remove card button on a word that has one, and the word goes back to addable", async t => {
+  const calls = [];
+  let has = true;
+  const f = fixture(t, async (type, fields = {}) => {
+    calls.push({ type, fields: structuredClone(fields) });
+    if (type === "hd_anki_status") return { available: true, configKey: "current" };
+    if (type === "hd_anki_preflight") {
+      return has ? { state: "duplicate", canAdd: false, noteIds: [41], configKey: "current" } : { state: "addable", canAdd: true, configKey: "current" };
+    }
+    if (type === "hd_anki_remove") {
+      if (fields.request.noteIds.length === 0) return { available: true, removed: false };
+      has = false;
+      return { available: true, removed: true };
+    }
+    throw new Error(`Unexpected ${type}`);
+  });
+  f.controller.update(configured);
+  f.controller.bind([f.items[0]], f.context);
+  const remove = () => f.items[0].actions.querySelector('[data-action="remove"]');
+  await until(() => remove() && !remove().hidden);
+  assert.equal(remove().title, "Remove card");
+  remove().click();
+  await until(() => f.items[0].add.dataset.state === "ready");
+  assert.deepEqual(calls.filter(call => call.type === "hd_anki_remove").map(call => call.fields.request.noteIds), [[], [41]]);
+  assert.equal(remove().hidden, true);
+});
+
+test("a host that cannot remove cards shows no Remove card button", async t => {
+  const f = fixture(t, async type => {
+    if (type === "hd_anki_status") return { available: true, configKey: "current" };
+    if (type === "hd_anki_preflight") return { state: "duplicate", canAdd: false, noteIds: [41], configKey: "current" };
+    if (type === "hd_anki_remove") return { available: false, removed: false };
+    throw new Error(`Unexpected ${type}`);
+  });
+  f.controller.update(configured);
+  f.controller.bind([f.items[0]], f.context);
+  await until(() => f.items[0].add?.dataset.state === "view-existing");
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(f.items[0].actions.querySelector('[data-action="remove"]'), null);
 });
 
 // #770: an Anki button with marker substitutions names itself beside its

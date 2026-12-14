@@ -140,6 +140,7 @@
     button.setAttribute("aria-label", title);
     button.setAttribute("aria-busy", String(state === "checking" || state === "mining"));
     button.dataset.action = views(record) ? "view" : "add";
+    syncRemove(record);
     if (record.custom) {
       let label = button.querySelector(".gsm-hoshidicts-text-action-label");
       if (!label) {
@@ -172,6 +173,19 @@
   // that block adding.
   function views(record) {
     return record.terminal || (record.decision?.state === "duplicate" && record.decision.canAdd === false);
+  }
+  function syncRemove(record) {
+    if (record.remove) record.remove.hidden = !views(record);
+    else if (views(record) && !record.custom && record.add) void record.group.offerRemove(record);
+  }
+  function forgetNotes(record) {
+    record.terminal = false;
+    record.noteIds = [];
+    record.decision = null;
+    record.viewChecked = false;
+    record.needsCheck = true;
+    setMiningButtonState(record, "checking");
+    setStatus(record, "");
   }
   function disabled(record) {
     if (!record.add) return;
@@ -207,7 +221,7 @@
     syncFeedback(record);
   }
   function removeControls(record) {
-    if (record?.add && !record.custom) record.add.remove();
+    if (record?.add && !record.custom) { record.add.remove(); record.remove?.remove(); }
     if (record?.add && record.custom) {
       record.add.removeEventListener("mousedown", record.onMouseDown);
       record.add.removeEventListener("click", record.onClick);
@@ -709,13 +723,7 @@
           else if (record.decision) record.decision = { ...record.decision, noteIds: result.noteIds };
         }
         if (current(record) && result?.opened === false) {
-          record.terminal = false;
-          record.noteIds = [];
-          record.decision = null;
-          record.viewChecked = false;
-          record.needsCheck = true;
-          setMiningButtonState(record, "checking");
-          setStatus(record, "");
+          forgetNotes(record);
           refresh(record.group);
         }
       }
@@ -723,6 +731,46 @@
       finally {
         if (current(record)) { disabled(record); onChange(record.group.owner); returnFocus(); }
       }
+    }
+    let removable = null;
+    const hostCanRemove = () => removable ??= send("hd_anki_remove", { request: { noteIds: [] } }).then(reply => reply?.available === true, () => false);
+    function attachRemove(record) {
+      const document = record.add.ownerDocument;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "gsm-hoshidicts-mine-button";
+      remove.dataset.action = "remove";
+      remove.title = "Remove card";
+      remove.setAttribute("aria-label", "Remove card");
+      const icon = document.createElement("span");
+      icon.className = "gsm-hoshidicts-mine-icon hd-icon";
+      icon.dataset.icon = "dismiss";
+      icon.setAttribute("aria-hidden", "true");
+      remove.append(icon);
+      remove.addEventListener("click", () => void removeCard(record));
+      record.add.after(remove);
+      record.remove = remove;
+    }
+    async function offerRemove(record) {
+      if (record.offering) return;
+      record.offering = true;
+      try {
+        if (await hostCanRemove() && current(record) && !record.remove) attachRemove(record);
+      } finally { record.offering = false; }
+      if (record.remove) syncRemove(record);
+    }
+    async function removeCard(record) {
+      const noteIds = record.terminal ? record.noteIds : record.decision?.noteIds;
+      if (!current(record) || !Array.isArray(noteIds) || noteIds.length === 0) return;
+      record.remove.disabled = true;
+      try {
+        const reply = await send("hd_anki_remove", { request: { noteIds } });
+        if (!current(record)) return;
+        if (reply?.removed !== true) setStatus(record, "Could not remove the card", "error");
+        else { forgetNotes(record); refresh(record.group); }
+      }
+      catch (error) { if (current(record)) setStatus(record, `Could not remove the card: ${error.message}`, "error"); }
+      finally { record.remove.disabled = false; }
     }
     function controls(record) {
       if (record.control) return;
@@ -833,7 +881,7 @@
       let group = owners.get(context.owner);
       if (group && group.request !== context.request) { retire(context.owner); group = null; }
       if (!group) {
-        group = { ...context, items, records: [], epoch: 0, queued: false };
+        group = { ...context, items, records: [], epoch: 0, queued: false, offerRemove };
         owners.set(context.owner, group);
       }
       else Object.assign(group, context);

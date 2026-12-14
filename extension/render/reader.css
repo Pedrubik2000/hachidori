@@ -2094,6 +2094,7 @@ html[data-hoshidicts-theme="girlypop"],
   font-size: 12px;
 }
 
+.gsm-hoshidicts-mine-button[hidden],
 .gsm-hoshidicts-audio-button[hidden] {
   display: none;
 }

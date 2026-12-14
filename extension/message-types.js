@@ -22,6 +22,7 @@
     "hd_anki_maturity",
     "hd_anki_preflight",
     "hd_anki_preflight_batch",
+    "hd_anki_remove",
     "hd_anki_screenshot",
     "hd_anki_screenshot_discard",
     "hd_anki_setup",

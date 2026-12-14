@@ -309,7 +309,8 @@
   if (href === getURL("background.html")) {
     globalThis.WebSocket = NativeWebSocket;
     globalThis.fetch = nativeFetch;
-    Object.assign(globalThis.__hdApp, { hasAudio: () => N.hasSceneAudio(), audio: () => scene(true) });
+    Object.assign(globalThis.__hdApp, { hasAudio: () => N.hasSceneAudio(), audio: () => scene(true),
+      canRemove: () => N.canRemoveNote?.() === true, remove: ids => N.removeNotes?.(json(ids)) === true });
     addEventListener("load", () => setTimeout(() => fire(startup), 0));
   }
 })();

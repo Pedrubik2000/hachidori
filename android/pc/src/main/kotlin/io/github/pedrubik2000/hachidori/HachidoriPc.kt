@@ -50,6 +50,8 @@ class HachidoriPc {
     private var viewport = java.awt.Dimension(1000, 700)
     var appAnki: ((JSONObject) -> JSONObject)? = null
         set(value) { field = value; hub?.appAnki = value }
+    var removeNotes: ((List<Long>) -> Boolean)? = null
+        set(value) { field = value; hub?.removeNotes = value }
     var wordAudio: String? = null
         set(value) { field = value; hub?.wordAudio = value; hub?.syncSettings() }
     var scenePicture: (() -> ByteArray?)? = null
@@ -81,6 +83,7 @@ class HachidoriPc {
         hub = h
         engine = PcEngineHost(store) { log(it) }
         h.appAnki = appAnki
+        h.removeNotes = removeNotes
         h.wordAudio = wordAudio
         h.scenePicture = scenePicture
         h.sceneAudio = sceneAudio

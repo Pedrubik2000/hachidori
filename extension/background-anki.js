@@ -136,7 +136,7 @@ async function reconcileAnkiIndex() {
 const ANKI_METHODS = { hd_anki_status: "status", hd_anki_view: "view", hd_anki_preflight: "preflight",
   hd_anki_preflight_batch: "preflightMany", hd_anki_submit: "submit",
   hd_anki_browse: "browse", hd_anki_screenshot: "screenshot", hd_anki_screenshot_discard: "discardScreenshot",
-  hd_anki_maturity: "maturity", hd_anki_word_status: "wordStatus", hd_anki_app_audio: "sentenceAudio" };
+  hd_anki_maturity: "maturity", hd_anki_word_status: "wordStatus", hd_anki_app_audio: "sentenceAudio", hd_anki_remove: "remove" };
 const APP_LINE_AUDIO = { enabled: () => globalThis.__hdApp?.hasAudio?.() === true, label: "The app's line audio" };
 
 // Chrome rate-limits viewport captures, so a second mining action in the same
@@ -488,6 +488,14 @@ function withAnkiProfile(message) {
   };
 }
 
+async function removeHostNotes(noteIds) {
+  const app = globalThis.__hdApp;
+  if (!(await app?.canRemove?.())) return { available: false, removed: false };
+  if (!Array.isArray(noteIds) || noteIds.length === 0) return { available: true, removed: false };
+  if (!noteIds.every(Number.isSafeInteger)) throw new Error("Note IDs must be integers.");
+  return { available: true, removed: (await app.remove(noteIds)) === true };
+}
+
 function answerAnkiRequest(message, sender, linkedClient = false) {
   return Promise.resolve().then(async () => {
     message = withAnkiProfile(message);
@@ -499,6 +507,7 @@ function answerAnkiRequest(message, sender, linkedClient = false) {
       return service.screenshot(options => captureSenderViewport(sender, options, message.videoFrame === true,
         cropOf(message.crop)), message.templateId);
     }
+    if (message.type === "hd_anki_remove") return removeHostNotes(message.request?.noteIds);
     if (message.type === "hd_anki_app_audio") {
       const data = (await globalThis.__hdApp?.audio?.()) ?? "";
       return data ? service.sentenceAudio(data, message.templateId, APP_LINE_AUDIO) : { unavailable: "no-line" };

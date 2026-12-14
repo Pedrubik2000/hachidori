@@ -63,6 +63,26 @@ class HachidoriPcTest {
         hub.shutdown()
     }
 
+    @Test fun theHostRemovesNotesOnlyForTheTrustedBridgeThatHasTheHook() {
+        if (!ready()) { println("skipped: set HACHIDORI_DLL, HACHIDORI_ZIPJP, HACHIDORI_EXT, HACHIDORI_JCEF"); return }
+        val data = Files.createTempDirectory("hdremove").toFile()
+        val hub = PcHub(File(data, "app"), ext, store(data), {}, {})
+        val page = object : PcPage { override fun eval(js: String) {} }
+        val bg = hub.bridge(page, BACKGROUND_TAB, true)
+        val popup = hub.bridge(page, POPUP_TAB, false)
+        assertEquals(false, bg.canRemoveNote())
+        assertEquals(false, bg.removeNotes("[1]"))
+        val seen = ArrayList<List<Long>>()
+        hub.removeNotes = { seen += it; true }
+        assertEquals(true, bg.canRemoveNote())
+        assertEquals(true, bg.removeNotes("[41,42]"))
+        assertEquals(listOf(listOf(41L, 42L)), seen)
+        assertEquals(false, popup.canRemoveNote())
+        assertEquals(false, popup.removeNotes("[43]"))
+        assertEquals(1, seen.size)
+        hub.shutdown()
+    }
+
     @Test fun aTapOnAWordInThePopupLooksItUpAndTheReplyHasTheEntry() {
         if (!ready()) { println("skipped: set HACHIDORI_DLL, HACHIDORI_ZIPJP, HACHIDORI_EXT, HACHIDORI_JCEF"); return }
         val data = Files.createTempDirectory("hdpc").toFile()

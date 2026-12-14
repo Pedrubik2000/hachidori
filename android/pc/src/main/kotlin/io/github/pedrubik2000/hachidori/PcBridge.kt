@@ -201,4 +201,11 @@ internal class PcBridge(private val hub: PcHub, private val view: PcPage, privat
     fun hasScenePicture() = trusted && hub.scenePicture != null
 
     fun hasSceneAudio() = trusted && hub.sceneAudio != null
+
+    fun canRemoveNote() = trusted && hub.removeNotes != null
+
+    fun removeNotes(ids: String): Boolean {
+        val remove = hub.removeNotes?.takeIf { trusted } ?: return false
+        return remove(JSONArray(ids).let { a -> List(a.length()) { a.getLong(it) } })
+    }
 }
