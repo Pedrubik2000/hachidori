@@ -1277,6 +1277,23 @@ test("a host that can remove cards gets a Remove card button on a word that has 
   assert.equal(remove().hidden, true);
 });
 
+test("a duplicate without note ids shows no Remove card button", async t => {
+  const calls = [];
+  const f = fixture(t, async type => {
+    calls.push(type);
+    if (type === "hd_anki_status") return { available: true, configKey: "current" };
+    if (type === "hd_anki_preflight") return { state: "duplicate", canAdd: false, noteIds: [], configKey: "current" };
+    if (type === "hd_anki_remove") return { available: true, removed: false };
+    throw new Error(`Unexpected ${type}`);
+  });
+  f.controller.update(configured);
+  f.controller.bind([f.items[0]], f.context);
+  await until(() => f.items[0].add?.dataset.state === "view-existing");
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(f.items[0].actions.querySelector('[data-action="remove"]'), null);
+  assert.equal(calls.includes("hd_anki_remove"), false);
+});
+
 test("a host that cannot remove cards shows no Remove card button", async t => {
   const f = fixture(t, async type => {
     if (type === "hd_anki_status") return { available: true, configKey: "current" };

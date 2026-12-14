@@ -174,9 +174,14 @@
   function views(record) {
     return record.terminal || (record.decision?.state === "duplicate" && record.decision.canAdd === false);
   }
+  function noteIdsOf(record) {
+    const noteIds = record.terminal ? record.noteIds : record.decision?.noteIds;
+    return Array.isArray(noteIds) ? noteIds : [];
+  }
   function syncRemove(record) {
-    if (record.remove) record.remove.hidden = !views(record);
-    else if (views(record) && !record.custom && record.add) void record.group.offerRemove(record);
+    const shown = views(record) && noteIdsOf(record).length > 0;
+    if (record.remove) record.remove.hidden = !shown;
+    else if (shown && !record.custom && record.add) void record.group.offerRemove(record);
   }
   function forgetNotes(record) {
     record.terminal = false;
@@ -760,8 +765,8 @@
       if (record.remove) syncRemove(record);
     }
     async function removeCard(record) {
-      const noteIds = record.terminal ? record.noteIds : record.decision?.noteIds;
-      if (!current(record) || !Array.isArray(noteIds) || noteIds.length === 0) return;
+      const noteIds = noteIdsOf(record);
+      if (!current(record) || noteIds.length === 0) return;
       record.remove.disabled = true;
       try {
         const reply = await send("hd_anki_remove", { request: { noteIds } });

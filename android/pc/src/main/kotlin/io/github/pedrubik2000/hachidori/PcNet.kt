@@ -105,6 +105,7 @@ internal class PcNet(private val hub: PcHub) {
             override fun onFailure(call: okhttp3.Call, e: java.io.IOException) = hub.locked { posts.remove(h); answer(from, h, 0) }
             override fun onResponse(call: okhttp3.Call, response: Response) {
                 val text = response.use { r -> runCatching { r.body?.string() }.getOrNull()?.let { r.code to it } }
+                if (target.port == 8765 && text != null) hub.ankiSeen?.let { seen -> runCatching { seen(body, text.second) } }
                 hub.locked { posts.remove(h); answer(from, h, text?.first ?: 0, text?.second ?: "") }
             }
         })
