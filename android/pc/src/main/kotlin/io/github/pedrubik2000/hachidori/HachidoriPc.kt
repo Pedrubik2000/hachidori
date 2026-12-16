@@ -17,6 +17,9 @@ private const val POPUP_URL = "https://$CONTENT_HOST/android/popup.html"
 private const val BACKGROUND_URL = HD_BASE + "background.html"
 private const val CHAR_BOX = 24
 private const val WHEEL_PX = 100.0
+private const val LOAD_TRIES = 5
+private const val RETRY_MS = 1000
+private const val WATCH_MS = 30_000
 
 class HachidoriPc {
     private var app: CefApp? = null
@@ -31,6 +34,8 @@ class HachidoriPc {
     private val settingsPage = PcCefPage()
     @Volatile private var settingsClient: org.cef.CefClient? = null
     @Volatile private var backgroundReady = false
+    @Volatile private var backgroundTries = 0
+    @Volatile private var popupTries = 0
     private var popupPending = false
     @Volatile private var popupLoaded = false
     @Volatile private var visible = false
@@ -112,8 +117,8 @@ class HachidoriPc {
         pump = PcPump.start()
         val bgServer = PcServer(extensionDir, h.bridge(bg, BACKGROUND_TAB, true), engine, ::result, log)
         val popupServer = PcServer(extensionDir, h.bridge(popup, POPUP_TAB, false), null, ::result, log)
-        val bgClient = PcCef.client(cef, pool, bgServer, log, ::openUrl) { _, url -> if (url == BACKGROUND_URL) backgroundLoaded() }
-        val popupClient = PcCef.client(cef, pool, popupServer, log, ::openUrl) { _, url -> if (url == POPUP_URL) popupLoadedNow() }
+        val bgClient = PcCef.client(cef, pool, bgServer, log, ::openUrl, { if (it.startsWith(BACKGROUND_URL)) retryBackground("did not load") }) { _, url -> if (url == BACKGROUND_URL) backgroundLoaded() }
+        val popupClient = PcCef.client(cef, pool, popupServer, log, ::openUrl, { if (it.startsWith(POPUP_URL)) retryPopup() }) { _, url -> if (url == POPUP_URL) popupLoadedNow() }
         settingsClient = PcCef.client(cef, pool, PcServer(extensionDir, h.bridge(settingsPage, SETTINGS_TAB, true), engine, ::result, log), log, ::openUrl) { _, _ -> }
         val create = {
             bg.browser = bgClient.createBrowser(BACKGROUND_URL, true, false).also { it.createImmediately() }
@@ -127,14 +132,38 @@ class HachidoriPc {
             }
         }
         if (SwingUtilities.isEventDispatchThread()) create() else SwingUtilities.invokeAndWait(create)
+        later(WATCH_MS, ::watchBackground)
         Runtime.getRuntime().addShutdownHook(hook)
         if (osrPopup) resizePopup(viewport.width, viewport.height)
         loadPopupPage()
         h.syncSettings()
     }
 
+    private fun later(ms: Int, run: () -> Unit) = javax.swing.Timer(ms) { run() }.apply { isRepeats = false; start() }
+
+    private fun watchBackground() {
+        if (backgroundReady || app == null) return
+        retryBackground("still not loaded")
+        if (backgroundTries < LOAD_TRIES) later(WATCH_MS, ::watchBackground)
+    }
+
+    private fun retryBackground(why: String) {
+        if (backgroundReady || app == null || backgroundTries >= LOAD_TRIES) return
+        backgroundTries += 1
+        log("background $why, loading it again ($backgroundTries)")
+        later(RETRY_MS) { if (!backgroundReady && app != null) bg.browser?.loadURL(BACKGROUND_URL) }
+    }
+
+    private fun retryPopup() {
+        if (popupLoaded || app == null || popupTries >= LOAD_TRIES) return
+        popupTries += 1
+        log("popup did not load, loading it again ($popupTries)")
+        later(RETRY_MS) { if (!popupLoaded && app != null) popup.browser?.loadURL(POPUP_URL) }
+    }
+
     private fun backgroundLoaded() {
         backgroundReady = true
+        hub?.backgroundUp()
         if (popupPending) popup.browser?.loadURL(POPUP_URL)
         popupPending = false
     }

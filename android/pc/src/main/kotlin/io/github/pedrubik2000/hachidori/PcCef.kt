@@ -99,7 +99,7 @@ internal object PcCef {
         return b.build()
     }
 
-    fun client(app: CefApp, pool: Executor, server: PcServer, log: (String) -> Unit, open: (String) -> Unit, loaded: (CefFrame, String) -> Unit): CefClient {
+    fun client(app: CefApp, pool: Executor, server: PcServer, log: (String) -> Unit, open: (String) -> Unit, failed: (String) -> Unit = {}, loaded: (CefFrame, String) -> Unit): CefClient {
         val client = app.createClient()
         client.addRequestHandler(object : CefRequestHandlerAdapter() {
             override fun onBeforeBrowse(b: CefBrowser?, f: CefFrame?, r: CefRequest, gesture: Boolean, redirect: Boolean): Boolean {
@@ -123,7 +123,10 @@ internal object PcCef {
         client.addLoadHandler(object : CefLoadHandlerAdapter() {
             override fun onLoadStart(b: CefBrowser?, f: CefFrame?, t: CefRequest.TransitionType?) { if (f != null && f.isMain) log("load start ${f.url.take(120)}") }
             override fun onLoadEnd(b: CefBrowser?, f: CefFrame?, code: Int) { if (f != null && f.isMain) { log("load end $code ${f.url.take(120)}"); loaded(f, f.url) } }
-            override fun onLoadError(b: CefBrowser?, f: CefFrame?, code: CefLoadHandler.ErrorCode?, text: String?, url: String?) { log("load error $code $text ${url?.take(120)}") }
+            override fun onLoadError(b: CefBrowser?, f: CefFrame?, code: CefLoadHandler.ErrorCode?, text: String?, url: String?) {
+                log("load error $code $text ${url?.take(120)}")
+                if (url != null && f?.isMain != false) failed(url)
+            }
         })
         return client
     }

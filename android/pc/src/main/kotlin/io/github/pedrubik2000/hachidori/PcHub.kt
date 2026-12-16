@@ -16,6 +16,7 @@ internal const val HD_HOST = "hachidori.appassets.androidplatform.net"
 internal const val HD_BASE = "https://$HD_HOST/"
 internal const val CONTENT_HOST = "appassets.androidplatform.net"
 private const val NO_RECEIVER = "Could not establish connection. Receiving end does not exist."
+private const val HOLD_MS = 120_000L
 
 interface PcPage {
     fun eval(js: String)
@@ -43,6 +44,8 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
     private val seenSettings = AtomicFile(File(dataDir, "hachidori-settings-seen.json"))
     internal val dictLock = Any()
     private var reason = ""
+    private var up = false
+    private val held = ArrayList<() -> Unit>()
     @Volatile var appAnki: ((JSONObject) -> JSONObject)? = null
     @Volatile var ankiSeen: ((String, String) -> Unit)? = null
     @Volatile var removeNotes: ((List<Long>) -> Boolean)? = null
@@ -75,6 +78,20 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
         val key = ++nextKey
         inbox[key] = Mail(to, message.toString())
         post { if (ctxs[to] != null) ctx.view.eval("window.__hdIn&&__hdIn($to,$key)") }
+    }
+
+    internal fun whenUp(from: Ctx, run: () -> Unit) {
+        if (up || from.tabId == BACKGROUND_TAB) return run()
+        log("held from=${from.id} until the background is up")
+        held += run
+        timer.schedule({ locked { if (held.remove(run)) run() } }, HOLD_MS, TimeUnit.MILLISECONDS)
+    }
+
+    fun backgroundUp() = locked {
+        up = true
+        val waiting = held.toList()
+        held.clear()
+        waiting.forEach { runCatching(it).onFailure { e -> log("held: $e") } }
     }
 
     internal fun requestTargets(r: String): Set<Int>? = requests[r]?.targets

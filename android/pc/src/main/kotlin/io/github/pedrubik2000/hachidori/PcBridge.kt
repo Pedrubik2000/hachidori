@@ -20,7 +20,7 @@ internal class PcBridge(private val hub: PcHub, private val view: PcPage, privat
 
     fun send(from: Int, r: String, json: String) = hub.locked {
         val src = own(from) ?: return@locked
-        hub.route(src, r, json, hub.ctxs.values.filter { it.page && it.id != from }, "msg")
+        hub.whenUp(src) { if (own(from) != null) hub.route(src, r, json, hub.ctxs.values.filter { it.page && it.id != from }, "msg") }
     }
 
     fun tabSend(from: Int, r: String, tabId: Int, json: String) = hub.locked {
@@ -53,7 +53,7 @@ internal class PcBridge(private val hub: PcHub, private val view: PcPage, privat
 
     fun connect(from: Int, p: String, name: String) = hub.locked {
         val src = own(from) ?: return@locked
-        hub.connect(src, p, name, if (!trusted) emptyList() else hub.ctxs.values.filter { it.page && it.id != from })
+        hub.whenUp(src) { if (own(from) != null) hub.connect(src, p, name, if (!trusted) emptyList() else hub.ctxs.values.filter { it.page && it.id != from }) }
     }
 
     fun portSend(p: String, from: Int, json: String) = hub.locked { if (own(from) != null) hub.portSend(p, from, json) }
