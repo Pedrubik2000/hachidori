@@ -72,15 +72,18 @@ class Hachidori private constructor(context: Context) {
     var sceneAudio: (() -> ByteArray?)? = null
         set(value) { field = value; hub?.sceneAudio = value }
 
+    var removeNotes: ((List<Long>) -> Boolean)? = null
+        set(value) { field = value; hub?.removeNotes = value }
+
     var ankiTarget: AnkiTarget
         get() = if (prefs.getString("ankiTarget", null) == "app") AnkiTarget.APP else AnkiTarget.ANKICONNECT
         set(value) { prefs.edit().putString("ankiTarget", if (value == AnkiTarget.APP) "app" else "ankiconnect").apply(); routeAnki() }
 
     private fun routeAnki() { hub?.appAnki = appAnki.takeIf { ankiTarget == AnkiTarget.APP } }
 
-    fun presetAnki(deck: String, model: String, fields: Map<String, String>): Boolean {
+    fun presetAnki(deck: String, model: String, fields: Map<String, String>, tags: List<String> = listOf("hachidori")): Boolean {
         val h = hub() ?: return false
-        return h.presetAnki(ankiTemplate(deck, model, fields))
+        return h.presetAnki(ankiTemplate(deck, model, fields, tags))
     }
 
     var enabled: Boolean
@@ -121,6 +124,7 @@ class Hachidori private constructor(context: Context) {
             routeAnki()
             it.scenePicture = scenePicture
             it.sceneAudio = sceneAudio
+            it.removeNotes = removeNotes
             it.wordAudio = wordAudio
             it.onPopupHidden = ::hideOverlay
             it.onPopupShown = { setPopupVisible(true) }

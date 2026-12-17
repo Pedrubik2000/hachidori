@@ -54,6 +54,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     @Volatile var wordAudio: String? = null
     @Volatile var scenePicture: (() -> ByteArray?)? = null
     @Volatile var sceneAudio: (() -> ByteArray?)? = null
+    @Volatile var removeNotes: ((List<Long>) -> Boolean)? = null
     private var nextScene = 0
     private val sceneWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
     private val ankiWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
@@ -562,5 +563,10 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
             if (!trusted || locked { own(from) } == null) "" else sceneBytes(this@Hub.sceneAudio?.let { hook -> { hook()?.let(::withoutId3) } }, false)
         @JavascriptInterface fun hasScenePicture() = trusted && this@Hub.scenePicture != null
         @JavascriptInterface fun hasSceneAudio() = trusted && this@Hub.sceneAudio != null
+        @JavascriptInterface fun canRemoveNote() = trusted && this@Hub.removeNotes != null
+        @JavascriptInterface fun removeNotes(ids: String): Boolean {
+            val remove = this@Hub.removeNotes?.takeIf { trusted } ?: return false
+            return runCatching { remove(JSONArray(ids).let { a -> List(a.length()) { a.getLong(it) } }) }.onFailure { log("removeNotes: ${it.message}") }.getOrDefault(false)
+        }
     }
 }
