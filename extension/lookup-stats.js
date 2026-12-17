@@ -104,12 +104,15 @@ export function assertLookupStatsRows(descriptor, rows) {
   }
 }
 
+export const LOOKUP_RECOUNT_MS = 60_000;
+
 export function incrementLookupStats(previous, term, now) {
   if (previous !== undefined) {
     assertLookupStatsRow(previous);
     if (previous.term !== term.term || previous.reading !== term.reading) {
       throw new Error("The lookup statistics row does not match its key.");
     }
+    if (now >= previous.lastLookedUpAt && now - previous.lastLookedUpAt < LOOKUP_RECOUNT_MS) return previous;
   }
   const row = { ...term, lookupCount: (previous?.lookupCount ?? 0) + 1,
     firstLookedUpAt: Math.min(previous?.firstLookedUpAt ?? now, now),

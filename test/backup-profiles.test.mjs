@@ -649,9 +649,15 @@ async function englishInstallation(options) {
   await accepted("hd_import", { fileName: "english.zip", profileId: "en",
     blobUrl: createObjectURL(buildTitledZip("English words", { terms: englishTerms,
       indexOverrides: { sourceLanguage: "en", targetLanguage: "en" } })) });
-  for (const [term, reading, profileId] of [["食べる", "たべる", "ja"], ["run", "", "en"], ["run", "", "en"]]) {
-    const recorded = await worker({ type: "hd_lookup_stats_record", term, reading, profileId });
-    assert.equal(recorded.ok, true, recorded.error);
+  const realNow = Date.now;
+  for (const [term, reading, profileId, later] of [["食べる", "たべる", "ja", 0], ["run", "", "en", 0], ["run", "", "en", 61_000]]) {
+    Date.now = () => realNow() + later;
+    try {
+      const recorded = await worker({ type: "hd_lookup_stats_record", term, reading, profileId });
+      assert.equal(recorded.ok, true, recorded.error);
+    } finally {
+      Date.now = realNow;
+    }
   }
   const marked = await worker({ type: "hd_word_status_override", headword: "walk", status: "known", profileId: "en" });
   assert.equal(marked.ok, true, marked.error);

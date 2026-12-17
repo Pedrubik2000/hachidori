@@ -123,8 +123,9 @@ async function lookupStatisticsStorage(message, record) {
   }
   const key = lookupStatsKey(descriptor, term);
   let row = descriptor.generation === null ? undefined : (await chrome.storage.local.get(key))[key];
-  if (record) {
-    row = incrementLookupStats(row, term, Date.now());
+  const counted = record ? incrementLookupStats(row, term, Date.now()) : row;
+  if (counted !== row) {
+    row = counted;
     descriptor = { generation: descriptor.generation ?? crypto.randomUUID(), revision: descriptor.revision + 1 };
     assertLookupStatsDescriptor(descriptor);
     await writeLocalState({ [LOOKUP_STATS_KEY]: descriptor, [lookupStatsKey(descriptor, term)]: row });
@@ -151,8 +152,9 @@ async function languageLookupStatistics(message, record, term, descriptor, store
   const view = lookupStatsLanguageView(descriptor, language);
   const key = lookupStatsKey(view, term);
   let row = view.generation === null ? undefined : (await chrome.storage.local.get(key))[key];
-  if (record) {
-    row = incrementLookupStats(row, term, Date.now());
+  const counted = record ? incrementLookupStats(row, term, Date.now()) : row;
+  if (counted !== row) {
+    row = counted;
     descriptor = view.generation === null ? withLookupStatsGeneration(descriptor, language, crypto.randomUUID())
       : { ...descriptor, revision: descriptor.revision + 1 };
     assertLookupStatsDescriptor(descriptor);

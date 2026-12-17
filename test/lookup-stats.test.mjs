@@ -23,11 +23,22 @@ test("recording increments one row and preserves earliest/latest timestamps acro
   const first = incrementLookupStats(undefined, term, 100);
   assert.deepEqual(first, { ...term, lookupCount: 1, firstLookedUpAt: 100, lastLookedUpAt: 100 });
   const second = incrementLookupStats(first, term, 90);
-  const third = incrementLookupStats(second, term, 110);
-  assert.deepEqual(third, { ...term, lookupCount: 3, firstLookedUpAt: 90, lastLookedUpAt: 110 });
+  const third = incrementLookupStats(second, term, 60_100);
+  assert.deepEqual(third, { ...term, lookupCount: 3, firstLookedUpAt: 90, lastLookedUpAt: 60_100 });
   assert.equal(first.lookupCount, 1, "do not mutate the committed row");
   assert.throws(() => incrementLookupStats({ ...first, lookupCount: -1 }, term, 120), /statistics/u);
   assert.throws(() => incrementLookupStats(first, normaliseLookupTerm("犬"), 120), /statistics/u);
+});
+
+test("a term counts once per minute: lookups within a minute of its last count leave the row as it is", () => {
+  const term = normaliseLookupTerm("キレる", "キレる");
+  const first = incrementLookupStats(undefined, term, 1_000);
+  assert.equal(incrementLookupStats(first, term, 1_000), first);
+  assert.equal(incrementLookupStats(first, term, 60_999), first);
+  const later = incrementLookupStats(first, term, 61_000);
+  assert.deepEqual(later, { ...term, lookupCount: 2, firstLookedUpAt: 1_000, lastLookedUpAt: 61_000 });
+  assert.equal(incrementLookupStats(later, term, 90_000), later);
+  assert.equal(incrementLookupStats(later, term, 121_000).lookupCount, 3);
 });
 
 test("backup statistics reject malformed or duplicate rows without silently repairing counts", () => {
