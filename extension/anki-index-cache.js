@@ -221,7 +221,22 @@ export function createAnkiDuplicateIndex({
     }
   }
 
-  async function updateRow(sources, wordKey, change) {
+  function setRow(rows, wordKey, previous, next) {
+    if (sameRow(previous, next)) return false;
+    if (next === null) rows.delete(wordKey);
+    else rows.set(wordKey, {
+      mature: next.mature,
+      noteIds: [...new Set(next.noteIds)].sort((left, right) => left - right),
+    });
+    return true;
+  }
+
+  function updateRow(sources, wordKey, change) {
+    const wanted = new Set(sources.map(source => source.key));
+    return updateRows(key => wanted.has(key), rows => setRow(rows, wordKey, rows.get(wordKey) ?? null, change(rows.get(wordKey) ?? null)));
+  }
+
+  async function updateRows(includes, edit) {
     await hydrate;
     return control(async () => {
       let changed = false;
@@ -229,21 +244,14 @@ export function createAnkiDuplicateIndex({
         const current = cacheState(value);
         const keys = await sourceKeys(options);
         let nextSnapshots = current.snapshots;
-        for (const source of sources) {
-          if (!keys.includes(source.key)) continue;
-          const snapshot = entryFor(nextSnapshots, source.key);
+        for (const key of keys) {
+          if (!includes(key)) continue;
+          const snapshot = entryFor(nextSnapshots, key);
           const currentRows = rowMap(snapshot);
-          const previous = currentRows.get(wordKey) ?? null;
-          const next = change(previous);
-          if (sameRow(previous, next)) continue;
-          if (next === null) currentRows.delete(wordKey);
-          else currentRows.set(wordKey, {
-            mature: next.mature,
-            noteIds: [...new Set(next.noteIds)].sort((left, right) => left - right),
-          });
+          if (!edit(currentRows)) continue;
           changed = true;
-          nextSnapshots = withEntry(nextSnapshots, source.key, {
-            sourceKey: source.key,
+          nextSnapshots = withEntry(nextSnapshots, key, {
+            sourceKey: key,
             refreshedAt: snapshot?.refreshedAt ?? now(),
             rows: rowsFromMap(currentRows),
           });
@@ -464,6 +472,13 @@ export function createAnkiDuplicateIndex({
         mature: previous?.mature ?? mature,
         noteIds: [...(previous?.noteIds ?? []), noteId],
       }));
+    },
+    forgetNotes(noteIds) {
+      const gone = new Set(noteIds);
+      return updateRows(() => true, rows => [...rows].reduce((changed, [wordKey, row]) => {
+        const left = row.noteIds.filter(id => !gone.has(id));
+        return setRow(rows, wordKey, row, left.length ? { mature: row.mature, noteIds: left } : null) || changed;
+      }, false));
     },
     async has(config, expression) {
       const [source, wordKey] = await Promise.all([ankiIndexSource(config), Promise.resolve(ankiWordKey(expression))]);

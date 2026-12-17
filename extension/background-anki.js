@@ -493,7 +493,9 @@ async function removeHostNotes(noteIds) {
   if (!(await app?.canRemove?.())) return { available: false, removed: false };
   if (!Array.isArray(noteIds) || noteIds.length === 0) return { available: true, removed: false };
   if (!noteIds.every(Number.isSafeInteger)) throw new Error("Note IDs must be integers.");
-  return { available: true, removed: (await app.remove(noteIds)) === true };
+  const removed = (await app.remove(noteIds)) === true;
+  if (removed) await getAnkiDuplicateIndex().forgetNotes(noteIds);
+  return { available: true, removed };
 }
 
 function answerAnkiRequest(message, sender, linkedClient = false) {

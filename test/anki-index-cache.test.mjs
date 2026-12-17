@@ -233,6 +233,16 @@ test("confirmed adds and overwrites update the row immediately without changing 
   assert.equal(f.lookups.length, 0, "maturity membership must remain cache-only");
 });
 
+test("removed notes leave their rows at once, and a row with no notes left is dropped", async () => {
+  const f = fixture();
+  await f.service.reconcile();
+  await f.service.recordWrite(f.options.anki, "犬", 20, { mature: false });
+  await f.service.forgetNotes([8, 20]);
+  assert.deepEqual(f.state.snapshot.rows, [["猫", true, [7, 9]]]);
+  assert.equal((await f.service.peek(f.options.anki, "犬")).cached, false);
+  assert.equal(f.lookups.length, 0);
+});
+
 test("word status answers a batch from the cached rows at their row revision, without Anki", async () => {
   const f = fixture(undefined, { anki: { model: "Japanese", fields: { expression: "Expression" }, duplicateScope: "all" } });
   assert.deepEqual(await f.service.statuses(f.options.anki, ["猫"]), { revision: 0, statuses: null },
