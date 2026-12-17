@@ -772,7 +772,14 @@
         const reply = await send("hd_anki_remove", { request: { noteIds } });
         if (!current(record)) return;
         if (reply?.removed !== true) setStatus(record, "Could not remove the card", "error");
-        else { forgetNotes(record); refresh(record.group); }
+        else {
+          const gone = new Set(noteIds);
+          for (const group of new Set([record.group, ...owners.values()])) {
+            const hit = group.records.filter(other => other === record || noteIdsOf(other).some(id => gone.has(id)));
+            hit.forEach(forgetNotes);
+            if (hit.length) refresh(group);
+          }
+        }
       }
       catch (error) { if (current(record)) setStatus(record, `Could not remove the card: ${error.message}`, "error"); }
       finally { record.remove.disabled = false; }

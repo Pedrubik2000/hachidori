@@ -1277,6 +1277,29 @@ test("a host that can remove cards gets a Remove card button on a word that has 
   assert.equal(remove().hidden, true);
 });
 
+test("Remove card sends every row that holds the removed note back to addable", async t => {
+  let has = true;
+  const f = fixture(t, async (type, fields = {}) => {
+    if (type === "hd_anki_status") return { available: true, configKey: "current" };
+    if (type === "hd_anki_preflight") {
+      return has ? { state: "duplicate", canAdd: false, noteIds: [41], configKey: "current" } : { state: "addable", canAdd: true, configKey: "current" };
+    }
+    if (type === "hd_anki_remove") {
+      if (fields.request.noteIds.length === 0) return { available: true, removed: false };
+      has = false;
+      return { available: true, removed: true };
+    }
+    throw new Error(`Unexpected ${type}`);
+  });
+  f.controller.update(configured);
+  f.controller.bind([f.items[0], f.items[1]], f.context);
+  const remove = item => item.actions.querySelector('[data-action="remove"]');
+  await until(() => [0, 1].every(i => remove(f.items[i]) && !remove(f.items[i]).hidden));
+  remove(f.items[0]).click();
+  await until(() => [0, 1].every(i => f.items[i].add.dataset.state === "ready"));
+  assert.equal(remove(f.items[1]).hidden, true);
+});
+
 test("a duplicate without note ids shows no Remove card button", async t => {
   const calls = [];
   const f = fixture(t, async type => {
