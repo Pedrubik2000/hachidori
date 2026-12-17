@@ -20,6 +20,7 @@ private const val WHEEL_PX = 100.0
 private const val LOAD_TRIES = 5
 private const val RETRY_MS = 1000
 private const val WATCH_MS = 30_000
+private const val ANSWER_MS = 3000
 
 class HachidoriPc {
     private var app: CefApp? = null
@@ -41,6 +42,9 @@ class HachidoriPc {
     @Volatile private var visible = false
     @Volatile private var schemeDark: Boolean? = null
     private var pendingShow: JSONObject? = null
+    private var makePopup: (() -> Unit)? = null
+    @Volatile private var answers = 0
+    private var reloads = 0
     private var flag: File? = null
     private val hook = Thread({ dispose(direct = true) }, "hachidori-shutdown")
 
@@ -96,12 +100,13 @@ class HachidoriPc {
         h.scenePicture = scenePicture
         h.sceneAudio = sceneAudio
         h.onPopupHidden = ::hideOverlay
-        h.onPopupShown = { setVisible(true) }
-        h.onPopupGone = { setVisible(false) }
+        h.onPopupShown = { answers += 1; setVisible(true) }
+        h.onPopupGone = { answers += 1; setVisible(false) }
         h.onPopupEscape = { hidePopup() }
         h.onPopupTap = { x, y -> onTapOutside?.invoke(x, y) ?: hidePopup() }
         h.onPopupBounds = { x, y, w, ht ->
             val r = java.awt.Rectangle(x.toInt(), y.toInt(), Math.ceil(w).toInt(), Math.ceil(ht).toInt())
+            answers += 1
             bounds = r
             org.cef.browser.CefImages.invalidate(popup.browser)
             if (holder != null) SwingUtilities.invokeLater {
@@ -118,10 +123,9 @@ class HachidoriPc {
         val bgServer = PcServer(extensionDir, h.bridge(bg, BACKGROUND_TAB, true), engine, ::result, log)
         val popupServer = PcServer(extensionDir, h.bridge(popup, POPUP_TAB, false), null, ::result, log)
         val bgClient = PcCef.client(cef, pool, bgServer, log, ::openUrl, { if (it.startsWith(BACKGROUND_URL)) retryBackground("did not load") }) { _, url -> if (url == BACKGROUND_URL) backgroundLoaded() }
-        val popupClient = PcCef.client(cef, pool, popupServer, log, ::openUrl, { if (it.startsWith(POPUP_URL)) retryPopup() }) { _, url -> if (url == POPUP_URL) popupLoadedNow() }
+        val popupClient = PcCef.client(cef, pool, popupServer, log, ::openUrl, { if (it.startsWith(POPUP_URL)) retryPopup() }, { SwingUtilities.invokeLater(::popupDied) }) { _, url -> if (url == POPUP_URL) popupLoadedNow() }
         settingsClient = PcCef.client(cef, pool, PcServer(extensionDir, h.bridge(settingsPage, SETTINGS_TAB, true), engine, ::result, log), log, ::openUrl) { _, _ -> }
-        val create = {
-            bg.browser = bgClient.createBrowser(BACKGROUND_URL, true, false).also { it.createImmediately() }
+        makePopup = {
             popup.browser = if (imagePopup) org.cef.browser.CefImages.create(popupClient, "about:blank", true, ::frame).also { b ->
                 b.createImmediately()
                 org.cef.browser.CefImages.cursor(b) { onPopupCursor?.invoke(it) }
@@ -130,6 +134,10 @@ class HachidoriPc {
             if (!osrPopup && !imagePopup) holder = java.awt.Panel(null).apply {
                 add(popup.browser!!.uiComponent.apply { setBounds(0, 0, viewport.width, viewport.height) })
             }
+        }
+        val create: () -> Unit = {
+            bg.browser = bgClient.createBrowser(BACKGROUND_URL, true, false).also { it.createImmediately() }
+            makePopup?.invoke()
         }
         if (SwingUtilities.isEventDispatchThread()) create() else SwingUtilities.invokeAndWait(create)
         later(WATCH_MS, ::watchBackground)
@@ -256,14 +264,60 @@ class HachidoriPc {
     }
 
     fun showPopup(sentence: String, offset: Int, x: Int, y: Int, dark: Boolean): Boolean {
-        if (!enabled || popup.browser == null || sentence.isEmpty() || offset !in sentence.indices) return false
+        val why = when {
+            !enabled -> "Hachidori is off"
+            app == null -> "Hachidori has not started"
+            sentence.isEmpty() -> "the line is empty"
+            offset !in sentence.indices -> "offset $offset is outside the line (${sentence.length})"
+            else -> null
+        }
+        if (why != null) { log("popup not shown: $why"); return false }
+        if (popup.browser == null) {
+            log("popup not shown yet: no popup page, making a new one")
+            remakePopup()
+            if (popup.browser == null) { log("popup not shown: the popup page could not be made"); return false }
+        }
         val request = JSONObject().put("sentence", sentence).put("offset", offset).put("dark", dark).put("square", holder != null)
             .put("rect", JSONObject().put("left", x).put("top", y).put("width", CHAR_BOX).put("height", CHAR_BOX))
-        if (popupLoaded) send(request) else pendingShow = request.also { loadPopupPage() }
+        if (popupLoaded) send(request) else { log("popup page not loaded yet: shown when it loads"); pendingShow = request.also { loadPopupPage() } }
         return true
     }
 
+    private fun remakePopup() {
+        val make = makePopup ?: return
+        runCatching {
+            if (SwingUtilities.isEventDispatchThread()) make() else SwingUtilities.invokeAndWait(make)
+            if (holder == null) resizePopup(viewport.width, viewport.height)
+        }.onFailure { log("popup page: $it") }
+        popupLoaded = false
+        schemeDark = null
+        loadPopupPage()
+    }
+
+    private fun popupDied() {
+        log("popup page process ended: loading it again")
+        setVisible(false)
+        reloadPopup()
+    }
+
+    private fun reloadPopup() {
+        popupLoaded = false
+        schemeDark = null
+        if (popup.browser == null) remakePopup() else loadPopupPage()
+    }
+
+    private fun watchAnswer(request: JSONObject, before: Int) = later(ANSWER_MS) {
+        if (answers != before) { reloads = 0; return@later }
+        if (!visible || !popupLoaded || pendingShow != null) return@later
+        if (reloads >= LOAD_TRIES) return@later log("popup page did not answer in ${ANSWER_MS / 1000} s, gave up after $reloads reloads")
+        reloads += 1
+        log("popup page did not answer in ${ANSWER_MS / 1000} s, loading it again ($reloads)")
+        pendingShow = request
+        reloadPopup()
+    }
+
     private fun send(request: JSONObject) {
+        watchAnswer(request, answers)
         setVisible(true)
         val show = { popup.eval("if(window.hdShowPopup)hdShowPopup($request);else HachidoriNative.popupGone()") }
         val dark = request.getBoolean("dark")

@@ -99,9 +99,13 @@ internal object PcCef {
         return b.build()
     }
 
-    fun client(app: CefApp, pool: Executor, server: PcServer, log: (String) -> Unit, open: (String) -> Unit, failed: (String) -> Unit = {}, loaded: (CefFrame, String) -> Unit): CefClient {
+    fun client(app: CefApp, pool: Executor, server: PcServer, log: (String) -> Unit, open: (String) -> Unit, failed: (String) -> Unit = {}, gone: () -> Unit = {}, loaded: (CefFrame, String) -> Unit): CefClient {
         val client = app.createClient()
         client.addRequestHandler(object : CefRequestHandlerAdapter() {
+            override fun onRenderProcessTerminated(b: CefBrowser?, status: org.cef.handler.CefRequestHandler.TerminationStatus?, code: Int, text: String?) {
+                log("page process ended $status $code $text ${b?.url?.take(120)}")
+                gone()
+            }
             override fun onBeforeBrowse(b: CefBrowser?, f: CefFrame?, r: CefRequest, gesture: Boolean, redirect: Boolean): Boolean {
                 val uri = runCatching { URI(r.url) }.getOrNull()
                 if (uri?.scheme == "about" || ours(uri?.host) || uri?.scheme == "blob" && ours(runCatching { URI(uri.schemeSpecificPart).host }.getOrNull())) return false
