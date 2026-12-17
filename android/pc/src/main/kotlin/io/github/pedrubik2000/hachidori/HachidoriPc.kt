@@ -122,7 +122,7 @@ class HachidoriPc {
         pump = PcPump.start()
         val bgServer = PcServer(extensionDir, h.bridge(bg, BACKGROUND_TAB, true), engine, ::result, log)
         val popupServer = PcServer(extensionDir, h.bridge(popup, POPUP_TAB, false), null, ::result, log)
-        val bgClient = PcCef.client(cef, pool, bgServer, log, ::openUrl, { if (it.startsWith(BACKGROUND_URL)) retryBackground("did not load") }) { _, url -> if (url == BACKGROUND_URL) backgroundLoaded() }
+        val bgClient = PcCef.client(cef, pool, bgServer, log, ::openUrl, { if (it.startsWith(BACKGROUND_URL)) retryBackground("did not load") }, { SwingUtilities.invokeLater(::backgroundDied) }) { _, url -> if (url == BACKGROUND_URL) backgroundLoaded() }
         val popupClient = PcCef.client(cef, pool, popupServer, log, ::openUrl, { if (it.startsWith(POPUP_URL)) retryPopup() }, { SwingUtilities.invokeLater(::popupDied) }) { _, url -> if (url == POPUP_URL) popupLoadedNow() }
         settingsClient = PcCef.client(cef, pool, PcServer(extensionDir, h.bridge(settingsPage, SETTINGS_TAB, true), engine, ::result, log), log, ::openUrl) { _, _ -> }
         makePopup = {
@@ -167,6 +167,15 @@ class HachidoriPc {
         popupTries += 1
         log("popup did not load, loading it again ($popupTries)")
         later(RETRY_MS) { if (!popupLoaded && app != null) popup.browser?.loadURL(POPUP_URL) }
+    }
+
+    private fun backgroundDied() {
+        if (app == null) return
+        log("background page process ended: loading it again")
+        backgroundReady = false
+        backgroundTries = 0
+        later(RETRY_MS) { if (app != null) bg.browser?.loadURL(BACKGROUND_URL) }
+        later(WATCH_MS, ::watchBackground)
     }
 
     private fun backgroundLoaded() {
