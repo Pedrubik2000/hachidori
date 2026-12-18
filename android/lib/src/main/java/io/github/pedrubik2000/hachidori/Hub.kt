@@ -51,6 +51,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     private var nextPost = 0
     private val posts = HashMap<Int, Pair<Int, () -> Unit>>()
     @Volatile var appAnki: ((JSONObject) -> JSONObject)? = null
+    @Volatile var ownAnkiTemplate = false
     @Volatile var wordAudio: String? = null
     @Volatile var scenePicture: (() -> ByteArray?)? = null
     @Volatile var sceneAudio: (() -> ByteArray?)? = null
@@ -62,15 +63,10 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
     private val seenSettings = AtomicFile(File(context.filesDir, "hachidori-settings-seen.json"))
     private val settingsBy = android.os.Build.MODEL + ":" + context.packageName
 
-    internal fun presetAnki(template: JSONObject): Boolean = locked {
+    internal fun presetAnki(template: JSONObject, refresh: Boolean = false): Boolean = locked {
         val old = store.optJSONObject("options") ?: JSONObject()
         if (old.opt("profiles") is JSONArray) return@locked false
-        val anki = JSONObject((old.optJSONObject("anki") ?: JSONObject()).toString())
-        if (!anki.has("url")) anki.put("url", "http://127.0.0.1:8765")
-        if (!anki.has("apiKey")) anki.put("apiKey", "")
-        anki.put("templates", JSONArray().put(template))
-        for (key in template.keys()) if (key != "id" && key != "name") anki.put(key, template.get(key))
-        val new = JSONObject(old.toString()).put("anki", anki).put("revision", old.optLong("revision", 0) + 1)
+        val new = presetOptions(old, template, refresh) ?: return@locked true
         store.put("options", new)
         changed(0, JSONObject().put("options", JSONObject().put("newValue", new).put("oldValue", old)))
         true
@@ -181,7 +177,8 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
         val t = if (seen == null) 0L else System.currentTimeMillis()
         val before = HachidoriSettings.exchange(backend)
         val out = JSONObject()
-        for ((n, v) in flat) if (when {
+        val own = ownAnkiTemplate
+        for ((n, v) in flat) if (!staysOnDevice(n, own) && when {
             n == SettingsNames.ACTIVE -> seen?.has(n) == true && !SettingsNames.same(seen.opt(n), v)
             seen == null -> !before.has(n)
             else -> !SettingsNames.same(seen.opt(n), v)
@@ -191,7 +188,7 @@ internal class Hub(context: Context, extensionDir: File, private val backend: Di
         }
         val file = if (out.length() > 0) HachidoriSettings.exchange(backend, out) else before
         val changes = file.keys().asSequence().map { it to file.getJSONObject(it).opt("v") }
-            .filter { (n, v) -> v != null && v != JSONObject.NULL && !SettingsNames.same(v, flat[n]) && !(n !in flat && seen?.has(n) == true) }.toMap()
+            .filter { (n, v) -> v != null && v != JSONObject.NULL && !staysOnDevice(n, own) && !SettingsNames.same(v, flat[n]) && !(n !in flat && seen?.has(n) == true) }.toMap()
         val (o0, d) = SettingsNames.apply(opts, dicts, changes)
         val o = SettingsNames.withWordAudio(o0 ?: opts, wordAudio) ?: o0
         val s = SettingsNames.select(o ?: opts, sel, changes[SettingsNames.ACTIVE])

@@ -376,7 +376,7 @@ class HachidoriPc {
 
     fun syncSettings() { hub?.syncSettings() }
 
-    fun presetAnki(deck: String, model: String, fields: Map<String, String>, tags: List<String> = listOf("hachidori")): Boolean = hub?.presetAnki(ankiTemplate(deck, model, fields, tags)) ?: false
+    fun presetAnki(deck: String, model: String, fields: Map<String, String>, tags: List<String> = listOf("hachidori"), refresh: Boolean = false): Boolean = hub?.presetAnki(ankiTemplate(deck, model, fields, tags), refresh) ?: false
 
     fun ankiDeck(): String? = hub?.ankiDeck()
 

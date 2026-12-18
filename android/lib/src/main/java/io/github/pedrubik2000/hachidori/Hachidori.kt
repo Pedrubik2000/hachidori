@@ -77,13 +77,16 @@ class Hachidori private constructor(context: Context) {
 
     var ankiTarget: AnkiTarget
         get() = if (prefs.getString("ankiTarget", null) == "app") AnkiTarget.APP else AnkiTarget.ANKICONNECT
-        set(value) { prefs.edit().putString("ankiTarget", if (value == AnkiTarget.APP) "app" else "ankiconnect").apply(); routeAnki() }
+        set(value) { prefs.edit().putString("ankiTarget", if (value == AnkiTarget.APP) "app" else "ankiconnect").apply(); routeAnki(); if (appAnkiTemplateStaysHere) hub?.syncSettings() }
 
-    private fun routeAnki() { hub?.appAnki = appAnki.takeIf { ankiTarget == AnkiTarget.APP } }
+    var appAnkiTemplateStaysHere = false
+        set(value) { field = value; routeAnki() }
 
-    fun presetAnki(deck: String, model: String, fields: Map<String, String>, tags: List<String> = listOf("hachidori")): Boolean {
+    private fun routeAnki() { hub?.let { it.appAnki = appAnki.takeIf { ankiTarget == AnkiTarget.APP }; it.ownAnkiTemplate = appAnkiTemplateStaysHere && ankiTarget == AnkiTarget.APP } }
+
+    fun presetAnki(deck: String, model: String, fields: Map<String, String>, tags: List<String> = listOf("hachidori"), refresh: Boolean = false): Boolean {
         val h = hub() ?: return false
-        return h.presetAnki(ankiTemplate(deck, model, fields, tags))
+        return h.presetAnki(ankiTemplate(deck, model, fields, tags), refresh)
     }
 
     var enabled: Boolean

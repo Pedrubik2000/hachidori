@@ -229,15 +229,10 @@ internal class PcHub(private val dataDir: File, extensionDir: File, internal val
 
     internal fun ankiDeck(): String? = locked { store.optJSONObject("options")?.optJSONObject("anki")?.optString("deck") }
 
-    internal fun presetAnki(template: JSONObject): Boolean = locked {
+    internal fun presetAnki(template: JSONObject, refresh: Boolean = false): Boolean = locked {
         val old = store.optJSONObject("options") ?: JSONObject()
         if (old.opt("profiles") is JSONArray) return@locked false
-        val anki = JSONObject((old.optJSONObject("anki") ?: JSONObject()).toString())
-        if (!anki.has("url")) anki.put("url", "http://127.0.0.1:8765")
-        if (!anki.has("apiKey")) anki.put("apiKey", "")
-        anki.put("templates", JSONArray().put(template))
-        for (key in template.keys()) if (key != "id" && key != "name") anki.put(key, template.get(key))
-        val new = JSONObject(old.toString()).put("anki", anki).put("revision", old.optLong("revision", 0) + 1)
+        val new = presetOptions(old, template, refresh) ?: return@locked true
         store.put("options", new)
         changed(0, JSONObject().put("options", JSONObject().put("newValue", new).put("oldValue", old)))
         true
