@@ -16,6 +16,8 @@ import java.io.FileNotFoundException
 
 private const val INLINE_LIMIT = 200_000
 
+internal fun settingsUri(authority: String): Uri = Uri.parse("content://$authority/settings")
+
 open class HachidoriStoreProvider : ContentProvider() {
     private val store by lazy { createBackend(requireNotNull(context)) }
     private val results by lazy { File(requireNotNull(context).cacheDir, "hdw-results").apply { deleteRecursively(); mkdirs() } }
@@ -75,6 +77,12 @@ open class HachidoriStoreProvider : ContentProvider() {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).also { file.delete() }
         }
         else -> throw FileNotFoundException()
+    }
+
+    override fun attachInfo(context: Context, info: android.content.pm.ProviderInfo) {
+        super.attachInfo(context, info)
+        val uri = settingsUri(info.authority)
+        SettingsSignal.listen { context.contentResolver.notifyChange(uri, null) }
     }
 
     override fun onCreate() = true

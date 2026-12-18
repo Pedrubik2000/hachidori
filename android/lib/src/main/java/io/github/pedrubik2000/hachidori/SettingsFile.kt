@@ -5,10 +5,24 @@ import java.io.File
 
 const val SETTINGS = "hdw_settings"
 
-class SettingsFile(private val file: File) {
+object SettingsSignal {
+    private val heard = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    fun listen(f: () -> Unit) { heard += f }
+
+    fun fire() = heard.forEach { runCatching(it) }
+}
+
+class SettingsFile(private val file: File, private val changed: () -> Unit = {}) {
     @Synchronized fun all(): JSONObject = runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrDefault(JSONObject())
 
-    @Synchronized fun merge(theirs: JSONObject): JSONObject {
+    fun merge(theirs: JSONObject): JSONObject {
+        val (mine, dirty) = write(theirs)
+        if (dirty) changed()
+        return mine
+    }
+
+    @Synchronized private fun write(theirs: JSONObject): Pair<JSONObject, Boolean> {
         val mine = all()
         var dirty = false
         for (k in theirs.keys()) {
@@ -21,7 +35,7 @@ class SettingsFile(private val file: File) {
             tmp.writeText(mine.toString(), Charsets.UTF_8)
             if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
         }
-        return mine
+        return mine to dirty
     }
 
     companion object {

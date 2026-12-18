@@ -131,6 +131,8 @@ class Hachidori private constructor(context: Context) {
             it.onPopupGone = { setPopupVisible(false) }
             it.onPopupTap = { x, y -> popup?.let { p -> onTap(p, x.toFloat(), y.toFloat()) } }
             it.syncSettings()
+            SettingsSignal.listen(it::syncSettings)
+            runCatching { (store as? RemoteBackend)?.observeSettings(it::syncSettings) }.onFailure { e -> android.util.Log.w("Hachidori", "settings signal not heard: $e") }
         }
     }
 

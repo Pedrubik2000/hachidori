@@ -14,7 +14,7 @@ private const val IMPORT_REFUSED = """{"success":false,"title":"","termCount":0,
 
 class LocalBackend private constructor(context: Context, dir: File) : DictionaryBackend {
     private val dicts = DictionaryStore(dir)
-    private val settings = SettingsFile(File(dicts.dir.parentFile, "hachidori-settings.json"))
+    private val settings = SettingsFile(File(dicts.dir.parentFile, "hachidori-settings.json"), SettingsSignal::fire)
     private val stage = File(context.applicationContext.cacheDir, "hdw-stage").apply { deleteRecursively(); mkdirs() }
 
     init {

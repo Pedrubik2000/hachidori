@@ -25,6 +25,11 @@ class RemoteBackend(private val context: Context, private val authority: String)
     private var client: ContentProviderClient? = null
     @Volatile internal var onReconnect: (() -> Unit)? = null
 
+    internal fun observeSettings(changed: () -> Unit) = context.contentResolver.registerContentObserver(
+        settingsUri(authority), false,
+        object : android.database.ContentObserver(null) { override fun onChange(selfChange: Boolean) = changed() },
+    )
+
     @Synchronized private fun connection(): ContentProviderClient =
         client ?: context.contentResolver.acquireUnstableContentProviderClient(base)?.also { client = it } ?: throw IOException("store provider $authority not found")
 
