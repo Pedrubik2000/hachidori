@@ -374,6 +374,8 @@ class HachidoriPc {
 
     fun dictionariesChanged() { hub?.dictionariesChanged() }
 
+    fun syncSettings() { hub?.syncSettings() }
+
     fun presetAnki(deck: String, model: String, fields: Map<String, String>, tags: List<String> = listOf("hachidori")): Boolean = hub?.presetAnki(ankiTemplate(deck, model, fields, tags)) ?: false
 
     fun ankiDeck(): String? = hub?.ankiDeck()

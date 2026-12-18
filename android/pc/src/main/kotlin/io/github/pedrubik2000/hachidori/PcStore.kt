@@ -18,7 +18,7 @@ class PcStore(dir: File, dll: File, private val stage: File = File(dir.absoluteF
     private var swapped = false
 
     private val dicts = DictionaryStore(dir.absoluteFile)
-    private val settings = SettingsFile(File(dicts.dir.parentFile, "hachidori-settings.json"))
+    private val settings = SettingsFile(File(dicts.dir.parentFile, "hachidori-settings.json"), SettingsSignal::fire)
     private val root = dicts.dir.canonicalFile.toPath()
 
     init {
