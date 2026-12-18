@@ -79,7 +79,7 @@ object SettingsNames {
             if (k in SKIP || k in MACHINE) continue
             if (k in GLOBAL) out["hd.g.$k"] = o.get(k) else if (ps == null) out["hd.p.$JA.$k"] = o.get(k)
         }
-        if (ps == null) o.optJSONObject("anki")?.opt("templates")?.let { out["hd.p.$JA.anki"] = JSONObject().put("templates", it) }
+        if (ps == null) o.optJSONObject("anki")?.let { a -> a.opt("templates")?.let { out["hd.p.$JA.anki"] = JSONObject().put("templates", projected(a, it)) } }
         else {
             out["hd.profiles"] = JSONArray(ps.map { JSONObject().put("id", it.getString("id")).put("language", it.optString("language")) })
             for (p in ps) {
@@ -95,6 +95,23 @@ object SettingsNames {
             .put("dictionaries", JSONArray(rows(d).map { JSONObject().put("id", it.optString("id")).put("enabled", it.optBoolean("enabled", true)) }))
             .put("groups", d.optJSONArray("groups") ?: JSONArray())
         return out
+    }
+
+    private val ANKI_FIRST_TEMPLATE = listOf("deck", "model", "tags", "fields", "duplicateScope", "duplicateBehavior", "captureScreenshot", "fieldTemplates")
+
+    private fun projected(anki: JSONObject, templates: Any): Any {
+        val list = templates as? JSONArray ?: return templates
+        val first = list.optJSONObject(0) ?: return templates
+        if (!ANKI_FIRST_TEMPLATE.all { anki.has(it) } || ANKI_FIRST_TEMPLATE.all { same(anki.opt(it), first.opt(it)) }) return templates
+        val merged = JSONObject(first.toString()).also { m -> ANKI_FIRST_TEMPLATE.forEach { m.put(it, anki.get(it)) } }
+        return JSONArray(list.toString()).put(0, merged)
+    }
+
+    private fun withTemplates(anki: JSONObject?, templates: Any): JSONObject {
+        val a = (anki ?: JSONObject()).put("templates", templates)
+        val first = (templates as? JSONArray)?.optJSONObject(0)
+        ANKI_FIRST_TEMPLATE.forEach { k -> if (first != null && first.has(k)) a.put(k, first.get(k)) else a.remove(k) }
+        return a
     }
 
     private fun rows(d: JSONObject) = d.optJSONArray("dictionaries")?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty()
@@ -121,7 +138,7 @@ object SettingsNames {
                     val ps = profiles(o)
                     if (ps == null) {
                         if (id != JA) continue
-                        if (k == "anki") { (v as? JSONObject)?.opt("templates")?.let { o.put("anki", (o.optJSONObject("anki") ?: JSONObject()).put("templates", it)) } ?: continue }
+                        if (k == "anki") { (v as? JSONObject)?.opt("templates")?.let { o.put("anki", withTemplates(o.optJSONObject("anki"), it)) } ?: continue }
                         else if (k !in GLOBAL && k !in SKIP) set(o, k, v)
                         oDirty = true
                     } else {

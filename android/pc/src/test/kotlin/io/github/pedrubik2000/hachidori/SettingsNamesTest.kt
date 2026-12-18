@@ -24,6 +24,21 @@ class SettingsNamesTest {
         assertEquals(1, f.merge(JSONObject().put("seed", e(2, 0, "z"))).getJSONObject("seed").getInt("v"), "a first seed never replaces a name")
     }
 
+    @Test fun aSyncedAnkiDeckReplacesTheOldFirstTemplateCopy() {
+        val pc = JSONObject("""{"anki":{"url":"http://pc","deck":"Japanese Mined","model":"Kuma","tags":["h"],"templates":[{"id":"default","deck":"Japanese Mined","model":"Kuma","tags":["h"]}]}}""")
+        val tablet = JSONObject("""{"anki":{"url":"http://tab","deck":"Default","model":"Basic","tags":["x"],"fields":{"Front":"{expression}"},"duplicateScope":"collection","duplicateBehavior":"prevent","captureScreenshot":true,"fieldTemplates":{},"templates":[{"id":"default","deck":"Default","model":"Basic"}]}}""")
+        val (o, _) = SettingsNames.apply(tablet, null, SettingsNames.flatten(pc, null))
+        val a = o!!.getJSONObject("anki")
+        assertEquals("Japanese Mined", a.getString("deck"))
+        assertEquals("Kuma", a.getString("model"))
+        assertEquals("Japanese Mined", a.getJSONArray("templates").getJSONObject(0).getString("deck"))
+        assertFalse(a.has("fields"), "an old copy the template lacks must not win back over the template")
+        assertEquals("http://tab", a.getString("url"))
+        val edited = JSONObject(tablet.toString()).also { it.getJSONObject("anki").put("deck", "Japanese Mined") }
+        val sent = SettingsNames.flatten(edited, null).getValue("hd.p.ja.anki") as JSONObject
+        assertEquals("Japanese Mined", sent.getJSONArray("templates").getJSONObject(0).getString("deck"), "an edit made on the first-template copy travels")
+    }
+
     @Test fun aSingleProfileRecordTravelsWithoutItsMachineKeys() {
         val opts = JSONObject("""{"revision":5,"hoverEnabled":true,"scanLength":16,"keybinds":["k"],"lowMemoryMode":true,"anki":{"url":"http://x","apiKey":"s","templates":[1]}}""")
         val flat = SettingsNames.flatten(opts, null)
