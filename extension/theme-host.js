@@ -444,6 +444,13 @@
       return declarations.get(name) ?? null;
     }
 
+    const BUSY_SPIN = `
+.gsm-hoshidicts-mine-button:is([data-state="checking"], [data-state="mining"]) .hd-icon { animation: hd-busy-spin 0.8s linear infinite; }
+@keyframes hd-busy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .gsm-hoshidicts-mine-button:is([data-state="checking"], [data-state="mining"]) .hd-icon { animation: none; }
+}`;
+
     function load(name) {
       if (!cache.has(name)) cache.set(name, (async () => {
         const [css, icons, module] = await Promise.all([
@@ -453,7 +460,7 @@
         ]);
         if (module && (module.default?.schema !== 2 || module.default.slug !== name
             || typeof module.default.createView !== "function")) throw new Error("Unsupported renderer contract");
-        return { name, css: `${css}\n${icons}`, dictionaryStyles: ["default", "bee", "crystal"].includes(name),
+        return { name, css: `${css}\n${icons}${name === "default" ? "" : BUSY_SPIN}`, dictionaryStyles: ["default", "bee", "crystal"].includes(name),
           createView: module?.default.createView ?? globalThis.HDPopup.createPopupView };
       })());
       return cache.get(name);
